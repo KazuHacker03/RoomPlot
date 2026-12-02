@@ -1,22 +1,26 @@
 <?php
 session_start();
+require 'db.php';
+
 if (!isset($_SESSION['user'])) {
     header('Location: index.php');
     exit;
 }
 
-$userEmail = $_SESSION['user'];
-$userName  = 'Harold Cacho';
-$userRole  = 'Administrator';
+// Kunin ang pangalan at role ng naka-login
+$me = $pdo->prepare('SELECT full_name, role FROM users WHERE email = ?');
+$me->execute([$_SESSION['user']]);
+$user = $me->fetch() ?: ['full_name' => $_SESSION['user'], 'role' => ''];
+$userRole = $user['role'] ?: 'User';
 
 // ---------- Sample data (palitan ng database queries later) ----------
 $stats = [
-    ['label' => 'Total Classrooms', 'value' => 40, 'sub' => 'Across all floors',  'color' => 'blue'],
-    ['label' => 'Occupied Now',     'value' => 7,  'sub' => 'Currently in use',   'color' => 'purple'],
-    ['label' => 'Available Now',    'value' => 33, 'sub' => 'Ready for use',      'color' => 'green'],
-    ['label' => 'Classes Today',    'value' => 9,  'sub' => 'Scheduled today',    'color' => 'pink'],
-    ['label' => 'Pending Approval', 'value' => 10, 'sub' => 'Awaiting decision',  'color' => 'orange'],
-    ['label' => 'Review Alerts',    'value' => 8,  'sub' => 'Needs attention',    'color' => 'red'],
+    ['label' => 'Total Classrooms', 'value' => 40, 'sub' => 'Across all floors', 'color' => 'blue'],
+    ['label' => 'Occupied Now',     'value' => 7,  'sub' => 'Currently in use',  'color' => 'purple'],
+    ['label' => 'Available Now',    'value' => 33, 'sub' => 'Ready for use',     'color' => 'green'],
+    ['label' => 'Classes Today',    'value' => 9,  'sub' => 'Scheduled today',   'color' => 'pink'],
+    ['label' => 'Pending Approval', 'value' => 10, 'sub' => 'Awaiting decision', 'color' => 'orange'],
+    ['label' => 'Review Alerts',    'value' => 8,  'sub' => 'Needs attention',   'color' => 'red'],
 ];
 
 $statuses = ['available', 'occupied', 'maintenance', 'reserved'];
@@ -45,23 +49,6 @@ $timetable = [
 ];
 
 $currentDate = date('l, F j, Y');
-$currentPage = basename($_SERVER['PHP_SELF']);
-
-$navMain = [
-    ['href' => 'dashboard.php',         'label' => 'Dashboard',          'icon' => '▦'],
-    ['href' => 'room-availability.php', 'label' => 'Room Availability',  'icon' => '🏢'],
-    ['href' => 'room-mapping.php',      'label' => 'Room Mapping',       'icon' => '＋'],
-    ['href' => 'schedule-calendar.php', 'label' => 'Schedule Calendar',  'icon' => '🗓'],
-    ['href' => 'schedule-reports.php',  'label' => 'Schedule Reports',   'icon' => '📊'],
-];
-$navManage = [
-    ['href' => 'programs-sections.php',    'label' => 'Programs & Sections',   'icon' => '📚'],
-    ['href' => 'professors-subjects.php',  'label' => 'Professors & Subjects', 'icon' => '👨‍🏫'],
-    ['href' => 'room-management.php',      'label' => 'Room Management',       'icon' => '🚪'],
-    ['href' => 'access-requests.php',      'label' => 'Access Requests',       'icon' => '🔑'],
-    ['href' => 'audit-log.php',            'label' => 'Audit Log',             'icon' => '📜'],
-    ['href' => 'schedule-approvals.php',   'label' => 'Schedule Approvals',    'icon' => '✔'],
-];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -75,78 +62,19 @@ $navManage = [
 
         body {
             font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #f5f6fa;
-            color: #1f2937;
-            display: flex;
-            min-height: 100vh;
+            background: #f5f6fa; color: #1f2937;
+            display: flex; min-height: 100vh;
         }
-
-        /* ---------- Sidebar ---------- */
-        .sidebar {
-            width: 230px;
-            background: #fff;
-            border-right: 1px solid #e5e7eb;
-            padding: 18px 14px;
-            display: flex;
-            flex-direction: column;
-            position: fixed;
-            top: 0; bottom: 0; left: 0;
-            overflow-y: auto;
-        }
-        .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; padding: 0 4px; }
-        .brand img { width: 44px; height: 44px; object-fit: contain; flex-shrink: 0; }
-        .brand-divider { width: 1px; height: 34px; background: #d1d5db; }
-        .brand-name { font-weight: 700; font-size: 14px; }
-        .brand-sub  { font-size: 10px; color: #6b7280; margin-top: 2px; }
-
-        .campus-select {
-            background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px;
-            padding: 9px 12px; margin-bottom: 18px; font-size: 12px;
-        }
-        .campus-select small { color: #9ca3af; display: block; font-size: 10px; }
-
-        .nav-label {
-            font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
-            color: #9ca3af; margin: 14px 8px 6px;
-        }
-        .nav a {
-            display: flex; align-items: center; gap: 10px;
-            padding: 8px 10px; border-radius: 8px;
-            color: #4b5563; text-decoration: none; font-size: 13px;
-            margin-bottom: 2px;
-        }
-        .nav a:hover { background: #f3f4f6; }
-        .nav a.active { background: #fdf2f8; color: #9d174d; font-weight: 600; }
-        .nav a .ico { width: 18px; text-align: center; }
-
-        .help-box {
-            margin-top: auto; background: #f9fafb; border: 1px solid #e5e7eb;
-            border-radius: 10px; padding: 12px; font-size: 11px; color: #6b7280;
-        }
-        .help-box strong { color: #1f2937; display: block; margin-bottom: 4px; }
-        .help-box a { color: #9d174d; font-weight: 600; text-decoration: none; }
-
-        .user {
-            margin-top: 14px; display: flex; align-items: center; gap: 10px;
-            padding-top: 12px; border-top: 1px solid #e5e7eb;
-        }
-        .avatar {
-            width: 32px; height: 32px; border-radius: 50%;
-            background: #fce7f3; color: #9d174d;
-            display: grid; place-items: center; font-weight: 600; font-size: 12px;
-        }
-        .user-name { font-size: 12px; font-weight: 600; }
-        .user-role { font-size: 10px; color: #9ca3af; }
-        .logout { margin-left: auto; font-size: 11px; color: #6b7280; text-decoration: none; }
 
         /* ---------- Main ---------- */
-        .main { margin-left: 230px; flex: 1; padding: 24px 30px; }
+        .main { margin-left: 230px; flex: 1; padding: 24px 30px; min-width: 0; }
 
         .topbar {
             display: flex; justify-content: space-between; align-items: center;
             margin-bottom: 18px; font-size: 12px; color: #6b7280;
         }
         .topbar .crumb span { color: #1f2937; font-weight: 600; }
+        .topbar .semester { color: #9d174d; }
 
         .hero h1 { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
         .hero p  { color: #6b7280; font-size: 13px; }
@@ -173,8 +101,7 @@ $navManage = [
             margin-bottom: 20px;
         }
         .stat-card {
-            background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
-            padding: 14px;
+            background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px;
         }
         .stat-label { font-size: 11px; color: #6b7280; }
         .stat-value { font-size: 26px; font-weight: 700; margin-top: 8px; }
@@ -190,12 +117,10 @@ $navManage = [
         .row { display: grid; gap: 16px; margin-bottom: 20px; }
         .row-main { grid-template-columns: 2.2fr 1fr; }
         .panel {
-            background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
-            padding: 18px;
+            background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 18px;
         }
         .panel-head {
-            display: flex; justify-content: space-between; align-items: flex-start;
-            margin-bottom: 12px;
+            display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px;
         }
         .panel-title { font-size: 14px; font-weight: 700; }
         .panel-sub { font-size: 11px; color: #9ca3af; margin-top: 2px; }
@@ -262,9 +187,10 @@ $navManage = [
             .stats { grid-template-columns: repeat(3, 1fr); }
             .row-main { grid-template-columns: 1fr; }
         }
-        @media (max-width: 760px) {
-            .sidebar { display: none; }
+        @media (max-width: 900px) {
             .main { margin-left: 0; padding: 16px; }
+        }
+        @media (max-width: 760px) {
             .stats { grid-template-columns: repeat(2, 1fr); }
             .room-grid { grid-template-columns: repeat(5, 1fr); }
         }
@@ -272,64 +198,14 @@ $navManage = [
 </head>
 <body>
 
-<!-- ============ SIDEBAR ============ -->
-<aside class="sidebar">
-    <div class="brand">
-        <img src="logo.png" alt="City College of San Jose Del Monte logo">
-        <div class="brand-divider"></div>
-        <div>
-            <div class="brand-name">Class Scheduler</div>
-            <div class="brand-sub">CCSJDM Academic Management System</div>
-        </div>
-    </div>
+<?php include __DIR__ . '/sidebar.php'; ?>
 
-    <div class="campus-select">
-        <small>Main Campus</small>
-        Main Campus ▾
-    </div>
 
-    <div class="nav-label">Workspace</div>
-    <nav class="nav">
-        <?php foreach ($navMain as $item): ?>
-            <a href="<?= $item['href'] ?>" class="<?= $currentPage === $item['href'] ? 'active' : '' ?>">
-                <span class="ico"><?= $item['icon'] ?></span>
-                <?= htmlspecialchars($item['label']) ?>
-            </a>
-        <?php endforeach; ?>
-    </nav>
-
-    <div class="nav-label">Management</div>
-    <nav class="nav">
-        <?php foreach ($navManage as $item): ?>
-            <a href="<?= $item['href'] ?>" class="<?= $currentPage === $item['href'] ? 'active' : '' ?>">
-                <span class="ico"><?= $item['icon'] ?></span>
-                <?= htmlspecialchars($item['label']) ?>
-            </a>
-        <?php endforeach; ?>
-    </nav>
-
-    <div class="help-box">
-        <strong>A little help with planning?</strong>
-        Make room for the best schedule.<br>
-        <a href="#">View quick guide →</a>
-    </div>
-
-    <div class="user">
-        <div class="avatar"><?= strtoupper(substr($userName, 0, 1) . substr(strrchr($userName, ' ') ?: '', 1, 1)) ?></div>
-        <div>
-            <div class="user-name"><?= htmlspecialchars($userName) ?></div>
-            <div class="user-role"><?= htmlspecialchars($userRole) ?></div>
-        </div>
-        <a href="logout.php" class="logout">Logout</a>
-    </div>
-</aside>
-
-<!-- ============ MAIN ============ -->
 <main class="main">
 
     <div class="topbar">
         <div class="crumb">Workspace / <span>Dashboard</span></div>
-        <div>First Semester, AY 2026–2027</div>
+        <div class="semester">● First Semester, AY 2025–2026</div>
     </div>
 
     <section class="hero">
@@ -337,7 +213,7 @@ $navManage = [
         <p>Here's what's happening across your classrooms today.</p>
         <div class="hero-actions">
             <a href="schedule-reports.php" class="btn">View reports</a>
-            <a href="create-schedule.php" class="btn btn-primary">+ Create schedule</a>
+            <a href="schedule-calendar.php" class="btn btn-primary">+ Create schedule</a>
         </div>
     </section>
 
