@@ -1,4 +1,5 @@
 <?php
+// Shared PDO connection. Pages include this from the project root.
 $host   = 'localhost';
 $dbname = 'roomplot';
 $dbuser = 'root';

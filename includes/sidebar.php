@@ -1,11 +1,16 @@
 <?php
-// Shared sidebar. Nakabatay sa role at access level ng naka-login.
-// Kailangan: $pdo at $_SESSION['user'] na naka-set na.
+// Shared sidebar. Based on the signed-in user's role and access level.
+// Requires: $pdo and $_SESSION['user'] to be set.
 
-$sbStmt = $pdo->prepare('SELECT full_name, role, email, access_level FROM users WHERE email = ?');
+$sbStmt = $pdo->prepare(
+    'SELECT u.full_name, u.role, u.email, u.access_level, u.school_code, s.name AS school_name
+     FROM users u LEFT JOIN schools s ON s.code = u.school_code
+     WHERE u.email = ?'
+);
 $sbStmt->execute([$_SESSION['user']]);
 $sbMe = $sbStmt->fetch() ?: [
-    'full_name' => '', 'role' => '', 'email' => $_SESSION['user'], 'access_level' => 'viewer'
+    'full_name' => '', 'role' => '', 'email' => $_SESSION['user'],
+    'access_level' => 'viewer', 'school_code' => null, 'school_name' => null,
 ];
 
 $sbIsAdmin  = ($sbMe['role'] ?? '') === 'Administrator';
@@ -19,7 +24,7 @@ if (!empty($sbMe['full_name']) && strpos($sbMe['full_name'], ' ') !== false) {
 
 $sbCurrent = basename($_SERVER['PHP_SELF']);
 
-// ---------- Icons (line style, 24x24, sumusunod sa kulay ng text) ----------
+// ---------- Icons (line style, 24x24, inherit text color) ----------
 function sbIcon(string $name): string
 {
     static $icons = [
@@ -42,20 +47,20 @@ function sbIcon(string $name): string
 }
 
 // ---------- Workspace ----------
-// 'editor' => true ibig sabihin Editor at Admin lang ang makakakita
+// 'editor' => true means only Editors and Admins can see it
 $sbWorkspaceAll = [
     ['href' => 'dashboard.php',         'label' => 'Dashboard',         'icon' => 'dashboard'],
     ['href' => 'room-availability.php', 'label' => 'Room Availability', 'icon' => 'door'],
     ['href' => 'room-plotting.php',     'label' => 'Room Plotting',     'icon' => 'plus', 'editor' => true],
     ['href' => 'schedule-calendar.php', 'label' => 'Schedule Calendar', 'icon' => 'calendar'],
-    ['href' => 'schedule-reports.php',  'label' => 'Schedule Reports',  'icon' => 'report', 'editor' => true],
+    ['href' => 'schedule-reports.php',  'label' => 'Schedule Reports',  'icon' => 'report'],
 ];
 
 $sbWorkspace = array_values(array_filter($sbWorkspaceAll, function ($item) use ($sbIsEditor) {
     return empty($item['editor']) || $sbIsEditor;
 }));
 
-// ---------- Management (Admin lang) ----------
+// ---------- Management (Admin only) ----------
 $sbManage = [];
 if ($sbIsAdmin) {
     $pendingAccess = (int)$pdo->query("SELECT COUNT(*) FROM access_requests WHERE status = 'pending'")->fetchColumn();
@@ -66,77 +71,23 @@ if ($sbIsAdmin) {
         ['href' => 'professors-subjects.php', 'label' => 'Professors & Subjects', 'icon' => 'users'],
         ['href' => 'room-management.php',     'label' => 'Room Management',       'icon' => 'building'],
         ['href' => 'approval.php',            'label' => 'Access Requests',       'icon' => 'shield', 'badge' => $pendingAccess],
-        ['href' => 'passwordresets.php',      'label' => 'Forgot Password',       'icon' => 'forgot', 'badge' => $pendingReset],
-        ['href' => 'reset-password.php',      'label' => 'Reset Password',        'icon' => 'reset'],
+        ['href' => 'passwordresets.php',      'label' => 'Password Resets',       'icon' => 'forgot', 'badge' => $pendingReset],
         ['href' => 'schedule-approvals.php',  'label' => 'Schedule Approvals',    'icon' => 'check'],
     ];
 }
 
-// ---------- Account (lahat ng naka-login) ----------
+// ---------- Account (all signed-in users) ----------
 $sbAccount = [
     ['href' => 'set-password.php', 'label' => 'Set Password', 'icon' => 'lock'],
 ];
 ?>
-<style>
-    .sidebar {
-        width: 220px; background: #fff; border-right: 1px solid #ececf1;
-        padding: 18px 14px; position: fixed; top: 0; bottom: 0; left: 0;
-        display: flex; flex-direction: column; overflow-y: auto; z-index: 10;
-    }
-    .sb-brand { display: flex; align-items: center; gap: 10px; padding: 0 4px; margin-bottom: 18px; }
-    .sb-brand img { width: 38px; height: 38px; object-fit: contain; }
-    .sb-brand-name { font-weight: 700; font-size: 13px; }
-    .sb-brand-sub  { font-size: 9px; color: #9ca3af; letter-spacing: .04em; }
-    .sb-campus {
-        border: 1px solid #ececf1; border-radius: 10px; padding: 9px 12px;
-        margin-bottom: 18px; font-size: 11px; font-weight: 600;
-    }
-    .sb-campus small { display: block; font-size: 9px; font-weight: 400; color: #9ca3af; margin-top: 2px; }
-    .sb-label {
-        font-size: 9px; text-transform: uppercase; letter-spacing: .1em;
-        color: #9ca3af; margin: 14px 8px 6px;
-    }
-    .sb-nav a {
-        position: relative;
-        display: flex; align-items: center; gap: 11px;
-        padding: 9px 10px; border-radius: 8px; margin-bottom: 2px;
-        color: #6b7391; text-decoration: none; font-size: 12px;
-        transition: background .15s, color .15s;
-    }
-    .sb-nav a:hover { background: #f5f5f9; color: #374151; }
-    .sb-nav a.active { background: #fdeaf2; color: #db2777; font-weight: 600; }
-    .sb-nav a.active::before {
-        content: ''; position: absolute; left: -14px; top: 6px; bottom: 6px;
-        width: 3px; border-radius: 0 3px 3px 0; background: #db2777;
-    }
-    .sb-ico { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .sb-ico svg { display: block; }
-    .sb-badge {
-        margin-left: auto; background: #fdecd2; color: #b45309;
-        font-size: 9px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
-    }
-    .sb-help {
-        margin-top: auto; border: 1px solid #ececf1; border-radius: 10px;
-        padding: 12px; font-size: 10px; color: #6b7280;
-    }
-    .sb-help strong { display: block; color: #111827; font-size: 11px; margin-bottom: 3px; }
-    .sb-user {
-        margin-top: 14px; padding-top: 12px; border-top: 1px solid #ececf1;
-        display: flex; align-items: center; gap: 9px;
-    }
-    .sb-avatar {
-        width: 30px; height: 30px; border-radius: 50%; background: #fce7f3; color: #9d174d;
-        display: grid; place-items: center; font-size: 11px; font-weight: 700; flex-shrink: 0;
-    }
-    .sb-user-name { font-size: 11px; font-weight: 600; }
-    .sb-user-role { font-size: 9px; color: #9ca3af; }
-    .sb-logout { margin-left: auto; font-size: 10px; color: #6b7280; text-decoration: none; }
-    @media (max-width: 900px) { .sidebar { display: none; } }
-</style>
 
-<aside class="sidebar">
+
+<button class="sb-toggle" id="sbToggle" aria-label="Open menu" aria-expanded="false">☰</button>
+<div class="sb-overlay" id="sbOverlay"></div>
+<aside class="sidebar" id="sidebar">
     <div class="sb-brand">
-        <img src="logo.png" alt="CCSJDM logo">
+        <img src="images/logo.png" alt="CCSJDM logo">
         <div>
             <div class="sb-brand-name">Class Scheduler</div>
             <div class="sb-brand-sub">CCSJDM</div>
@@ -194,6 +145,9 @@ $sbAccount = [
                 <?= htmlspecialchars($sbMe['role'] ?? '') ?>
                 · <?= $sbIsAdmin ? 'Admin' : ($sbIsEditor ? 'Editor' : 'Viewer') ?>
             </div>
+            <?php if (!empty($sbMe['school_name'])): ?>
+                <div class="sb-user-school"><?= htmlspecialchars($sbMe['school_code'] . ' · ' . $sbMe['school_name']) ?></div>
+            <?php endif; ?>
         </div>
         <a href="logout.php" class="sb-logout">Logout</a>
     </div>

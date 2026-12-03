@@ -66,6 +66,18 @@ body {
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; }
 .form-grid label, .filters label { display: block; font-size: 10px; color: #6b7280; margin-bottom: 4px; }
 .form-grid .full { grid-column: 1 / -1; }
+.subject-help { color: #9ca3af; font-weight: 400; margin-left: 5px; }
+.subject-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 9px; padding: 5px 0 2px; }
+.subject-card { position: relative; display: flex !important; align-items: flex-start; gap: 10px; min-height: 80px; margin: 0 !important; padding: 12px; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.subject-card:hover { border-color: #f9a8d4; background: #fffafd; }
+.subject-card:has(input:checked) { border-color: #db2777; background: #fdf2f8; box-shadow: 0 0 0 2px rgba(219,39,119,.08); }
+.subject-card input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: #9d174d; flex: 0 0 auto; }
+.subject-card-check { display: none; }
+.subject-card-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.subject-card-copy strong { color: #831843; font-size: 11px; }
+.subject-card-copy span { color: #374151; font-size: 10px; line-height: 1.35; }
+.subject-card-copy small { color: #9ca3af; font-size: 9px; }
+.subject-empty { grid-column: 1 / -1; color: #6b7280; font-size: 11px; padding: 12px; border: 1px dashed #d1d5db; border-radius: 8px; }
 
 input[type=text], input[type=number], input[type=email], select {
     width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px;
@@ -87,6 +99,11 @@ tr:last-child td { border-bottom: none; }
 .actions { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .inline { display: inline; }
 .text-right { text-align: right; }
+
+.schedule-preview summary { cursor: pointer; font-size: 11px; font-weight: 600; color: #9d174d; }
+.schedule-preview[open] summary { margin-bottom: 8px; }
+.schedule-preview table { border: 1px solid #ececf1; border-radius: 8px; overflow: hidden; }
+.schedule-preview th, .schedule-preview td { padding: 6px 8px; font-size: 10px; white-space: nowrap; }
 
 .tag { display: inline-block; font-size: 9px; font-weight: 600; padding: 3px 9px; border-radius: 99px; }
 .tag.available { background: #ecfdf5; color: #047857; }

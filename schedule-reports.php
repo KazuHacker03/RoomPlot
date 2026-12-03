@@ -1,14 +1,17 @@
 <?php
 session_start();
-require 'db.php';
-require 'auth.php';
+require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
-require_editor($pdo);
+if (!isset($_SESSION['user'])) {
+    header('Location: index.php');
+    exit;
+}
 
-const DAY_START = 420;  // 7:00 AM sa minuto
-const DAY_END   = 1200; // 8:00 PM sa minuto
+const DAY_START = 420;  // 7:00 AM in minutes
+const DAY_END   = 1200; // 8:00 PM in minutes
 
-$programs = ['BSEMC', 'BSIT', 'BSCS', 'BSBA', 'BSED', 'BSEE'];
+$programs = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
 $years    = ['1', '2', '3', '4'];
 $sections = ['A', 'B', 'C', 'D'];
 $dayNames = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'];
@@ -38,7 +41,7 @@ $groupParam = $_GET['group'] ?? 'room';
 $groupBy    = in_array($groupParam, ['room', 'program', 'prof'], true) ? $groupParam : 'room';
 $isPrint = isset($_GET['print']);
 
-// Kung may napiling araw, iyon ang gamit. Kung Day lang ang period, araw ng petsa ang gamit.
+// Use the selected day if any. If the period is Day only, use the date's day.
 $effDay = $fDay ?: ($period === 'day' ? $dayNum : 0);
 
 // ---------- Dropdown data ----------
@@ -53,6 +56,11 @@ if ($fYear !== '')  { $where[] = 's.year_level = ?'; $params[] = $fYear; }
 if ($fSec !== '')   { $where[] = 's.section = ?';   $params[] = $fSec; }
 if ($effDay)        { $where[] = 's.day_num = ?';   $params[] = $effDay; }
 if ($fStatus !== '') { $where[] = 's.status = ?';   $params[] = $fStatus; }
+
+$scope = schedule_scope($pdo);
+$where[] = $scope['where'];
+$params = array_merge($params, $scope['params']);
+
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 
 $st = $pdo->prepare(
@@ -84,7 +92,7 @@ if (($_GET['export'] ?? '') === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="schedule-report-' . $dateStr . '.csv"');
     $out = fopen('php://output', 'w');
-    fwrite($out, "\xEF\xBB\xBF"); // para tama ang characters sa Excel
+    fwrite($out, "\xEF\xBB\xBF"); // so characters display correctly in Excel
     fputcsv($out, ['Room', 'Day', 'Start', 'End', 'Course', 'Program', 'Section', 'Professor', 'Status']);
     foreach ($rows as $r) {
         fputcsv($out, [
@@ -117,142 +125,24 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Schedule Reports – Class Scheduler</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+<link rel="stylesheet" href="style/schedule-reports.css">
+<link rel="stylesheet" href="style/sidebar.css">
+<link rel="stylesheet" href="style/navbar.css">
+<link rel="stylesheet" href="style/responsive.css">
 
-        body {
-            font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #f7f7f9; color: #111827;
-            display: flex; min-height: 100vh;
-        }
-
-        .main { margin-left: 220px; flex: 1; padding: 22px 30px; min-width: 0; }
-
-        .topbar {
-            display: flex; justify-content: space-between; align-items: center;
-            font-size: 11px; color: #6b7280; margin-bottom: 26px;
-        }
-        .topbar .crumb span { color: #111827; font-weight: 600; }
-        .topbar .semester { color: #9d174d; }
-
-        .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 18px; }
-        .eyebrow { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: #9ca3af; margin-bottom: 6px; }
-        .head h1 { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
-        .head p  { font-size: 12px; color: #6b7280; }
-        .btn-create {
-            background: linear-gradient(90deg, #701A46 0%, #500724 100%); color: #fff;
-            border: none; border-radius: 8px; padding: 10px 16px;
-            font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap;
-        }
-
-        .meta {
-            display: flex; justify-content: space-between; align-items: center;
-            margin-bottom: 14px; font-size: 11px; color: #6b7280;
-        }
-        .meta .dot { color: #db2777; }
-
-        .card {
-            background: #fff; border: 1px solid #ececf1; border-radius: 12px;
-            padding: 16px; margin-bottom: 14px;
-        }
-        .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-        .filters label { display: block; font-size: 10px; color: #6b7280; margin-bottom: 4px; }
-        select, input[type=date] {
-            border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px;
-            font-size: 11px; font-family: inherit; color: #111827; background: #fff; min-width: 130px;
-        }
-
-        .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-        .group-pick { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #6b7280; }
-        .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-        .btn {
-            border-radius: 8px; padding: 9px 14px; font-size: 11px; font-weight: 600;
-            cursor: pointer; font-family: inherit; text-decoration: none; display: inline-block;
-            border: 1px solid #e5e7eb; background: #fff; color: #374151;
-        }
-        .btn-primary {
-            background: linear-gradient(90deg, #701A46 0%, #500724 100%); color: #fff; border: none;
-        }
-
-        /* ---------- Report ---------- */
-        .report { background: #fff; border: 1px solid #ececf1; border-radius: 12px; padding: 28px 24px; }
-        .report-head { text-align: center; margin-bottom: 22px; }
-        .report-org { font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: #6b7280; }
-        .report-title { font-size: 22px; font-weight: 700; margin: 8px 0 10px; }
-        .report-line { font-size: 11px; color: #4b5563; margin-top: 4px; }
-        .report-status { margin-top: 12px; }
-        .badge-incomplete {
-            display: inline-block; font-size: 9px; font-weight: 600; padding: 3px 9px;
-            border-radius: 99px; background: #fef3c7; color: #92400e; margin-right: 8px;
-        }
-        .badge-complete {
-            display: inline-block; font-size: 9px; font-weight: 600; padding: 3px 9px;
-            border-radius: 99px; background: #ecfdf5; color: #047857; margin-right: 8px;
-        }
-        .report-note { font-size: 10px; color: #6b7280; margin-top: 8px; }
-
-        .group { margin-bottom: 16px; border: 1px solid #ececf1; border-radius: 8px; overflow: hidden; }
-        .group-title {
-            background: #fdf2f8; color: #9d174d; font-size: 12px; font-weight: 700;
-            padding: 9px 14px; border-bottom: 1px solid #fbcfe8;
-        }
-        .group-title small { font-weight: 400; color: #9ca3af; margin-left: 6px; font-size: 10px; }
-
-        table { width: 100%; border-collapse: collapse; font-size: 11px; }
-        th {
-            text-align: left; font-size: 9px; text-transform: uppercase; letter-spacing: .08em;
-            color: #9ca3af; font-weight: 600; padding: 9px 12px; border-bottom: 1px solid #ececf1;
-        }
-        td { padding: 10px 12px; border-bottom: 1px solid #f3f3f6; color: #374151; vertical-align: top; }
-        tr:last-child td { border-bottom: none; }
-        .small { font-size: 9px; color: #9ca3af; display: block; margin-top: 2px; }
-
-        .tag { font-size: 9px; font-weight: 600; padding: 3px 8px; border-radius: 99px; }
-        .tag.pending   { background: #fef3c7; color: #92400e; }
-        .tag.submitted { background: #ecfdf5; color: #047857; }
-
-        .prog-chip {
-            display: inline-block; font-size: 9px; font-weight: 600;
-            padding: 2px 7px; border-radius: 5px; background: #fce7f3; color: #9d174d;
-        }
-
-        .empty { text-align: center; padding: 40px; color: #9ca3af; font-size: 12px; }
-        .footer { display: flex; justify-content: space-between; margin-top: 16px; font-size: 10px; color: #9ca3af; }
-
-        /* ---------- Print ---------- */
-        @media print {
-            body { background: #fff; display: block; }
-            .sidebar, .no-print, .topbar, .head, .meta { display: none !important; }
-            .main { margin-left: 0; padding: 0; }
-            .report { border: none; padding: 0; }
-            .group { break-inside: avoid; }
-            .footer { display: none; }
-        }
-        /* Print preview: parehong itsura ng print, pero nakikita sa screen */
-        .print-mode .sidebar, .print-mode .no-print, .print-mode .topbar,
-        .print-mode .head, .print-mode .meta, .print-mode .footer { display: none !important; }
-        .print-mode .main { margin-left: 0; padding: 24px; }
-        .print-mode { background: #fff; }
-
-        @media (max-width: 900px) {
-            .main { margin-left: 0; padding: 16px; }
-        }
-    </style>
 </head>
 <body class="<?= $isPrint ? 'print-mode' : '' ?>">
 
-<?php include __DIR__ . '/sidebar.php'; ?>
+<?php include __DIR__ . '/includes/sidebar.php'; ?>
 
 <main class="main">
 
-    <div class="topbar no-print">
-        <div class="crumb">Workspace / <span>Schedule Reports</span></div>
-        <div class="semester">● First Semester, AY 2025–2026</div>
-    </div>
+    <?php include __DIR__ . '/includes/navbar.php'; ?>
 
     <div class="head no-print">
         <div>
@@ -260,7 +150,9 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
             <h1>Schedule Reports</h1>
             <p>Your campus schedule, organized and ready to share.</p>
         </div>
-        <a href="room-plotting.php" class="btn-create">+ Create schedule</a>
+        <?php if (can_edit($pdo)): ?>
+            <a href="room-plotting.php" class="btn-create">+ Create schedule</a>
+        <?php endif; ?>
     </div>
 
     <div class="meta no-print">
@@ -271,11 +163,11 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
     <form method="get" class="card filters no-print">
         <div>
             <label>Date</label>
-            <input type="date" name="date" value="<?= $dateStr ?>" onchange="this.form.submit()">
+            <input type="date" name="date" value="<?= $dateStr ?>" data-autosubmit>
         </div>
         <div>
             <label>Floor</label>
-            <select name="floor" onchange="this.form.submit()">
+            <select name="floor" data-autosubmit>
                 <option value="">All floors</option>
                 <?php foreach ($floors as $f): ?>
                     <option value="<?= $f ?>" <?= (string)$f === (string)$fFloor ? 'selected' : '' ?>>Floor <?= $f ?></option>
@@ -284,7 +176,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
         </div>
         <div>
             <label>Program</label>
-            <select name="prog" onchange="this.form.submit()">
+            <select name="prog" data-autosubmit>
                 <option value="">All programs</option>
                 <?php foreach ($programs as $p): ?>
                     <option value="<?= $p ?>" <?= $p === $fProg ? 'selected' : '' ?>><?= $p ?></option>
@@ -293,7 +185,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
         </div>
         <div>
             <label>Year</label>
-            <select name="year" onchange="this.form.submit()">
+            <select name="year" data-autosubmit>
                 <option value="">All years</option>
                 <?php foreach ($years as $y): ?>
                     <option value="<?= $y ?>" <?= $y === $fYear ? 'selected' : '' ?>><?= $y ?></option>
@@ -302,7 +194,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
         </div>
         <div>
             <label>Section</label>
-            <select name="sec" onchange="this.form.submit()">
+            <select name="sec" data-autosubmit>
                 <option value="">All sections</option>
                 <?php foreach ($sections as $s): ?>
                     <option value="<?= $s ?>" <?= $s === $fSec ? 'selected' : '' ?>><?= $s ?></option>
@@ -311,14 +203,14 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
         </div>
         <div>
             <label>Period</label>
-            <select name="period" onchange="this.form.submit()">
+            <select name="period" data-autosubmit>
                 <option value="day" <?= $period === 'day' ? 'selected' : '' ?>>Day</option>
                 <option value="week" <?= $period === 'week' ? 'selected' : '' ?>>Week</option>
             </select>
         </div>
         <div>
             <label>Day</label>
-            <select name="day" onchange="this.form.submit()">
+            <select name="day" data-autosubmit>
                 <option value="0">All days</option>
                 <?php foreach ($dayNames as $n => $name): ?>
                     <option value="<?= $n ?>" <?= $n === $fDay ? 'selected' : '' ?>><?= $name ?></option>
@@ -327,7 +219,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
         </div>
         <div>
             <label>Approval status</label>
-            <select name="status" onchange="this.form.submit()">
+            <select name="status" data-autosubmit>
                 <option value="">All statuses</option>
                 <option value="pending" <?= $fStatus === 'pending' ? 'selected' : '' ?>>Pending</option>
                 <option value="submitted" <?= $fStatus === 'submitted' ? 'selected' : '' ?>>Submitted</option>
@@ -344,7 +236,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
                     <input type="hidden" name="<?= $k ?>" value="<?= htmlspecialchars($_GET[$k]) ?>">
             <?php endif; endforeach; ?>
             <label>Group by</label>
-            <select name="group" onchange="this.form.submit()">
+            <select name="group" data-autosubmit>
                 <option value="room"    <?= $groupBy === 'room' ? 'selected' : '' ?>>By room</option>
                 <option value="program" <?= $groupBy === 'program' ? 'selected' : '' ?>>By program</option>
                 <option value="prof"    <?= $groupBy === 'prof' ? 'selected' : '' ?>>By professor</option>
@@ -354,7 +246,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
         <div class="actions">
             <a class="btn" href="<?= qs(['export' => 'csv']) ?>">↓ Export CSV</a>
             <a class="btn" href="<?= qs(['print' => 1]) ?>" target="_blank">Print preview</a>
-            <button class="btn btn-primary" type="button" onclick="window.print()">⎙ Print report</button>
+            <button class="btn btn-primary" type="button" data-print>⎙ Print report</button>
         </div>
     </div>
 
@@ -388,7 +280,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
         </div>
 
         <?php if (empty($groups)): ?>
-            <div class="empty">Walang klase na tumutugma sa filter.</div>
+            <div class="empty">No classes match the filter.</div>
         <?php else: ?>
             <?php foreach ($groups as $label => $items): ?>
                 <div class="group">
@@ -444,5 +336,6 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
 
 </main>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

@@ -1,19 +1,20 @@
 <?php
 session_start();
-require 'db.php';
+require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
 if (!isset($_SESSION['user'])) {
     header('Location: index.php');
     exit;
 }
 
-// Kunin ang pangalan at role ng naka-login
+// Get the signed-in user's name and role
 $me = $pdo->prepare('SELECT full_name, role FROM users WHERE email = ?');
 $me->execute([$_SESSION['user']]);
 $user = $me->fetch() ?: ['full_name' => $_SESSION['user'], 'role' => ''];
 $userRole = $user['role'] ?: 'User';
 
-// ---------- Sample data (palitan ng database queries later) ----------
+// ---------- Sample data (replace with database queries later) ----------
 $stats = [
     ['label' => 'Total Classrooms', 'value' => 40, 'sub' => 'Across all floors', 'color' => 'blue'],
     ['label' => 'Occupied Now',     'value' => 7,  'sub' => 'Currently in use',  'color' => 'purple'],
@@ -41,179 +42,58 @@ $utilization = [
 ];
 $overallUtil = 5;
 
-$timetable = [
-    ['room' => '201', 'time' => '08:00 - 09:30', 'course' => 'CS101',   'program' => 'BSCS 1A', 'professor' => 'Dr. Reyes',   'status' => 'Ongoing'],
-    ['room' => '305', 'time' => '09:00 - 10:30', 'course' => 'MATH201', 'program' => 'BSIT 2B', 'professor' => 'Prof. Santos', 'status' => 'Upcoming'],
-    ['room' => '112', 'time' => '10:00 - 11:30', 'course' => 'ENG105',  'program' => 'BSED 1C', 'professor' => 'Ms. Cruz',    'status' => 'Upcoming'],
-    ['room' => '408', 'time' => '13:00 - 14:30', 'course' => 'PHY110',  'program' => 'BSEE 3A', 'professor' => 'Dr. Lim',     'status' => 'Completed'],
-];
+$scope = schedule_scope($pdo);
+$todayStmt = $pdo->prepare(
+    'SELECT s.*, r.room_no
+     FROM room_schedules s JOIN rooms r ON r.id = s.room_id
+     WHERE s.day_num = ? AND (' . $scope['where'] . ')
+     ORDER BY s.start_time'
+);
+$todayStmt->execute(array_merge([(int)date('N')], $scope['params']));
+$timetable = array_map(fn($r) => [
+    'room'      => $r['room_no'],
+    'time'      => date('g:i A', strtotime($r['start_time'])) . ' – ' . date('g:i A', strtotime($r['end_time'])),
+    'course'    => $r['course'],
+    'program'   => trim($r['program'] . ' ' . $r['year_level'] . $r['section']),
+    'professor' => $r['professor'],
+    'status'    => ucfirst($r['status']),
+], $todayStmt->fetchAll());
+
+$stats[3]['value'] = count($timetable);
 
 $currentDate = date('l, F j, Y');
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard – Class Scheduler</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+<link rel="stylesheet" href="style/dashboard.css">
+<link rel="stylesheet" href="style/sidebar.css">
+<link rel="stylesheet" href="style/navbar.css">
+<link rel="stylesheet" href="style/responsive.css">
 
-        body {
-            font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #f5f6fa; color: #1f2937;
-            display: flex; min-height: 100vh;
-        }
-
-        /* ---------- Main ---------- */
-        .main { margin-left: 230px; flex: 1; padding: 24px 30px; min-width: 0; }
-
-        .topbar {
-            display: flex; justify-content: space-between; align-items: center;
-            margin-bottom: 18px; font-size: 12px; color: #6b7280;
-        }
-        .topbar .crumb span { color: #1f2937; font-weight: 600; }
-        .topbar .semester { color: #9d174d; }
-
-        .hero h1 { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
-        .hero p  { color: #6b7280; font-size: 13px; }
-        .hero-actions { display: flex; gap: 10px; margin-top: 14px; }
-        .btn {
-            padding: 8px 14px; border-radius: 8px; font-size: 12px;
-            font-weight: 600; text-decoration: none; border: 1px solid #e5e7eb;
-            background: #fff; color: #374151;
-        }
-        .btn-primary {
-            background: linear-gradient(90deg, #701A46 0%, #500724 100%);
-            border-color: transparent; color: #fff;
-        }
-
-        .date-bar {
-            display: flex; justify-content: space-between; align-items: center;
-            margin: 18px 0; font-size: 12px; color: #6b7280;
-        }
-        .live-dot { color: #10b981; font-weight: 600; }
-
-        /* ---------- Stat cards ---------- */
-        .stats {
-            display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px;
-            margin-bottom: 20px;
-        }
-        .stat-card {
-            background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px;
-        }
-        .stat-label { font-size: 11px; color: #6b7280; }
-        .stat-value { font-size: 26px; font-weight: 700; margin-top: 8px; }
-        .stat-sub   { font-size: 10px; color: #9ca3af; margin-top: 2px; }
-        .stat-card.blue   .stat-value { color: #2563eb; }
-        .stat-card.purple .stat-value { color: #7c3aed; }
-        .stat-card.green  .stat-value { color: #059669; }
-        .stat-card.pink   .stat-value { color: #db2777; }
-        .stat-card.orange .stat-value { color: #ea580c; }
-        .stat-card.red    .stat-value { color: #dc2626; }
-
-        /* ---------- Panels ---------- */
-        .row { display: grid; gap: 16px; margin-bottom: 20px; }
-        .row-main { grid-template-columns: 2.2fr 1fr; }
-        .panel {
-            background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 18px;
-        }
-        .panel-head {
-            display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px;
-        }
-        .panel-title { font-size: 14px; font-weight: 700; }
-        .panel-sub { font-size: 11px; color: #9ca3af; margin-top: 2px; }
-        .link { color: #9d174d; font-size: 12px; font-weight: 600; text-decoration: none; }
-
-        .legend { display: flex; gap: 14px; font-size: 11px; color: #6b7280; margin-bottom: 12px; }
-        .legend i {
-            display: inline-block; width: 9px; height: 9px;
-            border-radius: 3px; margin-right: 5px; vertical-align: middle;
-        }
-
-        /* ---------- Campus grid ---------- */
-        .floor-row { display: grid; grid-template-columns: 50px 1fr; gap: 10px; align-items: center; margin-bottom: 8px; }
-        .floor-label { font-size: 11px; color: #6b7280; }
-        .floor-label b { display: block; font-size: 15px; color: #1f2937; }
-        .room-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
-        .room {
-            border-radius: 8px; padding: 6px 4px; text-align: center;
-            font-size: 11px; border: 1px solid transparent;
-        }
-        .room b { display: block; font-size: 12px; }
-        .room small { font-size: 9px; color: #6b7280; }
-        .room.available   { background: #ecfdf5; border-color: #a7f3d0; }
-        .room.occupied    { background: #eff6ff; border-color: #bfdbfe; }
-        .room.maintenance { background: #fff7ed; border-color: #fed7aa; }
-        .room.reserved    { background: #f5f3ff; border-color: #ddd6fe; }
-
-        /* ---------- Utilization ---------- */
-        .donut-wrap { display: flex; justify-content: center; margin: 10px 0 18px; }
-        .donut {
-            width: 130px; height: 130px; border-radius: 50%;
-            background: conic-gradient(#9d174d 0% var(--util), #e5e7eb var(--util) 100%);
-            display: grid; place-items: center;
-        }
-        .donut-inner {
-            width: 96px; height: 96px; border-radius: 50%; background: #fff;
-            display: flex; flex-direction: column; align-items: center; justify-content: center;
-        }
-        .donut-inner b { font-size: 24px; }
-        .donut-inner small { font-size: 10px; color: #9ca3af; }
-
-        .util-item { margin-bottom: 11px; font-size: 12px; }
-        .util-head { display: flex; justify-content: space-between; margin-bottom: 4px; color: #374151; }
-        .bar { height: 6px; background: #f3f4f6; border-radius: 99px; overflow: hidden; }
-        .bar span { display: block; height: 100%; background: #9d174d; border-radius: 99px; }
-
-        /* ---------- Table ---------- */
-        table { width: 100%; border-collapse: collapse; font-size: 12px; }
-        th {
-            text-align: left; font-size: 10px; text-transform: uppercase;
-            letter-spacing: .06em; color: #9ca3af; font-weight: 600;
-            padding: 9px 8px; border-bottom: 1px solid #e5e7eb;
-        }
-        td { padding: 11px 8px; border-bottom: 1px solid #f3f4f6; color: #374151; }
-        .tag {
-            display: inline-block; padding: 3px 9px; border-radius: 99px;
-            font-size: 10px; font-weight: 600;
-        }
-        .tag.ongoing   { background: #ecfdf5; color: #059669; }
-        .tag.upcoming  { background: #eff6ff; color: #2563eb; }
-        .tag.completed { background: #f3f4f6; color: #6b7280; }
-
-        @media (max-width: 1200px) {
-            .stats { grid-template-columns: repeat(3, 1fr); }
-            .row-main { grid-template-columns: 1fr; }
-        }
-        @media (max-width: 900px) {
-            .main { margin-left: 0; padding: 16px; }
-        }
-        @media (max-width: 760px) {
-            .stats { grid-template-columns: repeat(2, 1fr); }
-            .room-grid { grid-template-columns: repeat(5, 1fr); }
-        }
-    </style>
 </head>
 <body>
 
-<?php include __DIR__ . '/sidebar.php'; ?>
+<?php include __DIR__ . '/includes/sidebar.php'; ?>
 
 
 <main class="main">
 
-    <div class="topbar">
-        <div class="crumb">Workspace / <span>Dashboard</span></div>
-        <div class="semester">● First Semester, AY 2025–2026</div>
-    </div>
+    <?php include __DIR__ . '/includes/navbar.php'; ?>
 
     <section class="hero">
         <h1>A clear view of your campus.</h1>
         <p>Here's what's happening across your classrooms today.</p>
         <div class="hero-actions">
             <a href="schedule-reports.php" class="btn">View reports</a>
-            <a href="schedule-calendar.php" class="btn btn-primary">+ Create schedule</a>
+            <?php if (can_edit($pdo)): ?>
+                <a href="schedule-calendar.php" class="btn btn-primary">+ Create schedule</a>
+            <?php endif; ?>
         </div>
     </section>
 
@@ -337,5 +217,6 @@ $currentDate = date('l, F j, Y');
 
 </main>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

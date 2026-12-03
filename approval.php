@@ -1,9 +1,9 @@
 <?php
 session_start();
-require 'db.php';
-require 'auth.php';
+require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
-// Admin lang ang makakapasok
+// Admins only
 require_admin($pdo);
 
 if (empty($_SESSION['csrf'])) {
@@ -31,6 +31,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$req) {
             flash('Request not found or already processed.', 'error');
         } elseif ($action === 'approve') {
+            if (!in_array($req['role'], ['Dean', 'Program Chair', 'Professor'], true)) {
+                flash('This role is no longer supported. Reject the request and ask the applicant to submit a new one.', 'error');
+                header('Location: approval.php');
+                exit;
+            }
             $check = $pdo->prepare('SELECT id FROM users WHERE email = ?');
             $check->execute([$req['email']]);
 
@@ -39,14 +44,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $tempPassword = bin2hex(random_bytes(4));
 
+                if ($req['role'] === 'Dean') {
+                    $schoolCheck = $pdo->prepare('SELECT code FROM schools WHERE code = ?');
+                    $schoolCheck->execute([$req['department']]);
+                } else {
+                    $schoolCheck = $pdo->prepare('SELECT school_code FROM programs WHERE code = ?');
+                    $schoolCheck->execute([$req['department']]);
+                }
+                $schoolCode = $schoolCheck->fetchColumn();
+
+                if (!$schoolCode) {
+                    flash('The requested school or program is no longer available.', 'error');
+                    header('Location: approval.php');
+                    exit;
+                }
+
                 $pdo->beginTransaction();
-                $pdo->prepare('INSERT INTO users (full_name, email, password, role, access_level, must_change_password) VALUES (?, ?, ?, ?, ?, 1)')
+                $pdo->prepare('INSERT INTO users (full_name, email, password, role, access_level, school_code, must_change_password) VALUES (?, ?, ?, ?, ?, ?, 1)')
                     ->execute([
                         $req['full_name'],
                         $req['email'],
                         password_hash($tempPassword, PASSWORD_DEFAULT),
                         $req['role'],
                         access_for_role($req['role']),
+                        $schoolCode,
                     ]);
                 $pdo->prepare("UPDATE access_requests SET status = 'approved' WHERE id = ?")
                     ->execute([$id]);
@@ -90,129 +111,24 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Access Requests – Class Scheduler</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+<link rel="stylesheet" href="style/approval.css">
+<link rel="stylesheet" href="style/sidebar.css">
+<link rel="stylesheet" href="style/navbar.css">
+<link rel="stylesheet" href="style/responsive.css">
 
-        body {
-            font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #f7f7f9; color: #111827;
-            display: flex; min-height: 100vh;
-        }
-
-        .main { margin-left: 220px; flex: 1; padding: 22px 30px; min-width: 0; }
-
-        .topbar {
-            display: flex; justify-content: space-between; align-items: center;
-            font-size: 11px; color: #6b7280; margin-bottom: 26px;
-        }
-        .topbar .crumb span { color: #111827; font-weight: 600; }
-        .topbar .right { display: flex; align-items: center; gap: 14px; }
-        .topbar .semester { color: #9d174d; }
-        .topbar .mini-avatar {
-            width: 26px; height: 26px; border-radius: 50%; background: #fce7f3; color: #9d174d;
-            display: grid; place-items: center; font-size: 10px; font-weight: 700;
-        }
-
-        .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
-        .eyebrow { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: #9ca3af; margin-bottom: 6px; }
-        .head h1 { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
-        .head p  { font-size: 12px; color: #6b7280; }
-        .btn-create {
-            background: linear-gradient(90deg, #701A46 0%, #500724 100%); color: #fff;
-            border: none; border-radius: 8px; padding: 10px 16px;
-            font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap;
-        }
-
-        .meta {
-            display: flex; justify-content: space-between; align-items: center;
-            margin: 22px 0 14px; font-size: 11px; color: #6b7280;
-        }
-        .meta .dot { color: #db2777; }
-        .meta .select {
-            border: 1px solid #e5e7eb; background: #fff; border-radius: 7px;
-            padding: 6px 10px; font-size: 11px; color: #111827;
-        }
-
-        .alert { border-radius: 8px; padding: 11px 14px; font-size: 12px; margin-bottom: 16px; }
-        .alert-success { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-        .alert-error   { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-        .alert code {
-            display: inline-block; margin-top: 6px; padding: 4px 8px;
-            background: #fff; border: 1px solid #d1d5db; border-radius: 6px;
-            font-size: 13px; font-weight: 700; letter-spacing: .05em; color: #111827;
-        }
-
-        .tabs { display: inline-flex; background: #f0f0f3; border-radius: 9px; padding: 3px; gap: 2px; }
-        .tabs a {
-            padding: 7px 12px; border-radius: 7px; font-size: 11px; color: #6b7280;
-            text-decoration: none; font-weight: 500;
-        }
-        .tabs a.active { background: #fff; color: #111827; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-        .tabs a .count {
-            display: inline-block; background: #fce7f3; color: #9d174d;
-            font-size: 9px; padding: 1px 5px; border-radius: 99px; margin-left: 4px;
-        }
-
-        .table-card { background: #fff; border: 1px solid #ececf1; border-radius: 12px; overflow: hidden; }
-        table { width: 100%; border-collapse: collapse; font-size: 12px; }
-        th {
-            text-align: left; font-size: 9px; text-transform: uppercase; letter-spacing: .08em;
-            color: #9ca3af; font-weight: 600; padding: 12px 16px; border-bottom: 1px solid #ececf1;
-        }
-        td { padding: 14px 16px; border-bottom: 1px solid #f3f3f6; color: #374151; vertical-align: middle; }
-        tr:last-child td { border-bottom: none; }
-        .who strong { display: block; font-size: 12px; color: #111827; }
-        .who small  { font-size: 10px; color: #9ca3af; }
-        .col-actions { text-align: right; }
-        .access-tag { font-size: 10px; color: #9ca3af; margin-left: 4px; }
-
-        .status {
-            display: inline-block; font-size: 10px; font-weight: 600;
-            padding: 4px 9px; border-radius: 99px;
-        }
-        .status.pending  { background: #fdf2f8; color: #9d174d; }
-        .status.rejected { background: #fef2f2; color: #b91c1c; }
-        .status.approved { background: #ecfdf5; color: #047857; }
-
-        .actions { display: inline-flex; gap: 8px; }
-        .btn {
-            border-radius: 7px; padding: 7px 14px; font-size: 11px; font-weight: 600;
-            cursor: pointer; font-family: inherit;
-        }
-        .btn-reject { background: #fff; color: #b91c1c; border: 1px solid #fecaca; }
-        .btn-reject:hover { background: #fef2f2; }
-        .btn-approve { background: linear-gradient(90deg, #701A46 0%, #500724 100%); color: #fff; border: none; }
-        .btn-approve:hover { background: linear-gradient(90deg, #5e1639 0%, #430520 100%); }
-
-        .empty { text-align: center; padding: 36px; color: #9ca3af; font-size: 12px; }
-
-        .footer {
-            display: flex; justify-content: space-between; margin-top: 16px;
-            font-size: 10px; color: #9ca3af;
-        }
-
-        @media (max-width: 900px) {
-            .main { margin-left: 0; padding: 16px; }
-        }
-    </style>
 </head>
 <body>
 
-<?php include __DIR__ . '/sidebar.php'; ?>
+<?php include __DIR__ . '/includes/sidebar.php'; ?>
 
 <main class="main">
 
-    <div class="topbar">
-        <div class="crumb">Workspace / <span>Access Requests</span></div>
-        <div class="right">
-            <span class="semester">● First Semester, AY 2025–2026</span>
-            <span class="mini-avatar"><?= htmlspecialchars($initials) ?></span>
-        </div>
-    </div>
+    <?php include __DIR__ . '/includes/navbar.php'; ?>
 
     <div class="head">
         <div>
@@ -237,7 +153,7 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
         <div class="alert alert-<?= $msgType === 'success' ? 'success' : 'error' ?>">
             <?= htmlspecialchars($message) ?>
             <?php if ($tempPassword): ?>
-                <br>Temporary password (ibigay sa user at palitan agad):
+                <br>Temporary password (give it to the user and change it immediately):
                 <code><?= htmlspecialchars($tempPassword) ?></code>
             <?php endif; ?>
         </div>
@@ -252,13 +168,13 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
 
     <div class="table-card">
         <?php if (empty($requests)): ?>
-            <div class="empty">Walang access request.</div>
+            <div class="empty">No access requests.</div>
         <?php else: ?>
         <table>
             <thead>
                 <tr>
                     <th>Applicant</th>
-                    <th>Program</th>
+                    <th>School / Program</th>
                     <th>Requested role</th>
                     <th>Status</th>
                     <th class="col-actions">Actions</th>
@@ -284,13 +200,13 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
                         <td class="col-actions">
                             <?php if ($r['status'] === 'pending'): ?>
                                 <div class="actions">
-                                    <form method="post" onsubmit="return confirm('Reject this request?');">
+                                    <form method="post" data-confirm="Reject this request?">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                         <input type="hidden" name="id" value="<?= $r['id'] ?>">
                                         <input type="hidden" name="action" value="reject">
                                         <button type="submit" class="btn btn-reject">Reject</button>
                                     </form>
-                                    <form method="post" onsubmit="return confirm('Approve this request and create the account?');">
+                                    <form method="post" data-confirm="Approve this request and create the account?">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                         <input type="hidden" name="id" value="<?= $r['id'] ?>">
                                         <input type="hidden" name="action" value="approve">
@@ -313,5 +229,6 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
 
 </main>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

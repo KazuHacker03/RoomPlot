@@ -1,0 +1,50 @@
+/* Shared responsive safety net. Page-specific styles stay in their own files. */
+
+/* Tables get wrapped by script/app.js so they can scroll sideways on small screens */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.table-scroll table {
+  min-width: 560px;
+  margin: 0;
+}
+.table-scroll th,
+.table-scroll td {
+  white-space: nowrap;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  /* Leave room for the fixed hamburger button */
+  main.main {
+    padding-top: 64px !important;
+  }
+  .topbar,
+  .card-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .topbar .actions,
+  .card-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 600px) {
+  main.main {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+  }
+  .card {
+    padding: 14px !important;
+  }
+  h1 {
+    font-size: 1.3rem;
+  }
+}
