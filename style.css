@@ -1,0 +1,39 @@
+/* Hindi na magkakapatong ang header at ang "Viewing as" */
+.header-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Table: puwedeng i-scroll sa gilid sa phone */
+.table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.table-wrapper table {
+  width: 100%;
+  min-width: 520px; /* hindi nagku-kurot ang columns */
+  border-collapse: collapse;
+}
+
+.table-wrapper th,
+.table-wrapper td {
+  padding: 10px 12px;
+  white-space: nowrap;
+}
+
+/* Sa sobrang liit ng screen, bawasan ang padding ng buong page */
+@media (max-width: 480px) {
+  body {
+    padding: 8px;
+  }
+  .table-wrapper th,
+  .table-wrapper td {
+    padding: 8px;
+    font-size: 14px;
+  }
+}

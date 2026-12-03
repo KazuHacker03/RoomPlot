@@ -1,15 +1,16 @@
 <?php
 session_start();
+require 'db.php';
 
-$errors = [];
-$success = false;
-$fullName = '';
-$email = '';
-$role = '';
+$errors     = [];
+$fullName   = '';
+$email      = '';
+$role       = '';
 $department = '';
+$submitted  = false;
 
-$roles = ['Professor', 'Department Head', 'Staff', 'Student Assistant'];
-$departments = ['BSIT', 'BSCS', 'BSEMC', 'BSED', 'BSEE', 'General Education'];
+$roles = ['Dean', 'Program Chair', 'Professor', 'Student'];
+$departments = ['BSEMC', 'BSIT', 'BSCS', 'BSBA', 'BSED', 'BSEE', 'General Education'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $fullName   = trim($_POST['full_name'] ?? '');
@@ -31,12 +32,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (empty($errors)) {
-        // TODO: save the request to the database with status "pending", for example:
-        // $stmt = $pdo->prepare('INSERT INTO access_requests (full_name, email, role, department, status) VALUES (?, ?, ?, ?, "pending")');
-        // $stmt->execute([$fullName, $email, $role, $department]);
+        try {
+            $check = $pdo->prepare("SELECT id FROM access_requests WHERE email = ? AND status = 'pending'");
+            $check->execute([$email]);
 
-        $success = true;
-        $fullName = $email = $role = $department = '';
+            $acc = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+            $acc->execute([$email]);
+
+            if ($check->fetch()) {
+                $errors['email'] = 'May pending request na para sa email na ito.';
+            } elseif ($acc->fetch()) {
+                $errors['email'] = 'May account na ang email na ito. Mag-sign in na lang.';
+            } else {
+                $stmt = $pdo->prepare(
+                    "INSERT INTO access_requests (full_name, email, role, department, status)
+                     VALUES (?, ?, ?, ?, 'pending')"
+                );
+                $stmt->execute([$fullName, $email, $role, $department]);
+
+                $submitted  = true;
+                $fullName = $email = $role = $department = '';
+            }
+        } catch (PDOException $e) {
+            $errors['general'] = 'Database error: ' . $e->getMessage();
+        }
     }
 }
 ?>
@@ -61,7 +80,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             padding: 32px 16px 20px;
         }
 
-        /* ---------- Card ---------- */
         .card {
             width: 100%; max-width: 330px;
             background: #fff;
@@ -71,37 +89,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
         }
 
-        /* ---------- Brand (inside card, centered) ---------- */
         .brand {
             display: flex; align-items: center; justify-content: center;
-            gap: 10px;
-            margin-bottom: 26px;
+            gap: 10px; margin-bottom: 26px;
         }
         .brand img { width: 44px; height: 44px; object-fit: contain; }
         .brand-divider { width: 1px; height: 30px; background: #d1d5db; }
         .brand-name { font-weight: 700; font-size: 13px; color: #111827; }
         .brand-sub  { font-size: 10px; color: #4b5563; margin-top: 1px; }
 
-        /* ---------- Heading ---------- */
-        .card h1 {
-            font-size: 17px; font-weight: 700;
-            text-align: center; margin-bottom: 6px;
-        }
+        .card h1 { font-size: 17px; font-weight: 700; text-align: center; margin-bottom: 6px; }
         .card .lead {
             font-size: 10px; color: #6b7280; text-align: center;
-            line-height: 1.5; margin-bottom: 20px;
-            padding: 0 10px;
+            line-height: 1.5; margin-bottom: 20px; padding: 0 10px;
         }
 
-        /* ---------- Alerts ---------- */
         .alert {
             border-radius: 8px; padding: 9px 11px;
             font-size: 11px; margin-bottom: 14px;
         }
-        .alert-error   { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-        .alert-success { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+        .alert-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 
-        /* ---------- Fields ---------- */
         .field { margin-bottom: 13px; }
         .field label {
             display: block; font-size: 11px; font-weight: 600;
@@ -134,7 +142,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             pointer-events: none;
         }
 
-        /* ---------- Note ---------- */
         .note {
             display: flex; gap: 8px; align-items: center;
             background: #fdf2f8; border-radius: 7px;
@@ -143,7 +150,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         .note svg { width: 13px; height: 13px; flex-shrink: 0; color: #db2777; }
 
-        /* ---------- Buttons ---------- */
         .btn-submit {
             width: 100%; padding: 10px;
             background: #db2777; color: #fff;
@@ -161,10 +167,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .back:hover { color: #111827; }
         .back svg { width: 12px; height: 12px; }
 
-        .footer {
-            margin-top: 18px; font-size: 10px; color: #6b7280;
-            text-align: center;
+        .footer { margin-top: 18px; font-size: 10px; color: #6b7280; text-align: center; }
+
+        /* ---------- Success state ---------- */
+        .ok-wrap { text-align: center; padding: 8px 0 4px; }
+        .ok-icon {
+            width: 56px; height: 56px; border-radius: 50%;
+            background: #ecfdf5; color: #059669;
+            display: grid; place-items: center;
+            margin: 0 auto 14px; font-size: 26px; font-weight: 700;
         }
+        .ok-wrap h2 { font-size: 17px; margin-bottom: 8px; }
+        .ok-wrap p { font-size: 10px; color: #6b7280; line-height: 1.5; margin-bottom: 16px; }
+        .pending-box {
+            background: #fdf2f8; border-radius: 7px;
+            padding: 9px 11px; text-align: left;
+            font-size: 10px; color: #6b7280; margin-bottom: 16px;
+        }
+        .pending-box strong { display: block; color: #111827; font-size: 11px; margin-bottom: 2px; }
+        .btn-link {
+            display: block; text-align: center;
+            background: #db2777; color: #fff;
+            border-radius: 7px; padding: 10px;
+            font-size: 11px; font-weight: 600; text-decoration: none;
+        }
+        .btn-link:hover { background: #be185d; }
 
         @media (max-width: 480px) {
             .card { padding: 22px 18px; }
@@ -174,6 +201,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body>
 
 <div class="card">
+<?php if ($submitted): ?>
+    <div class="ok-wrap">
+        <div class="ok-icon">✓</div>
+        <h2>Request submitted!</h2>
+        <p>Your access request has been successfully submitted. You will be notified via email once your request has been reviewed.</p>
+        <div class="pending-box">
+            <strong>Pending approval</strong>
+            Your request is awaiting administrator review.
+        </div>
+        <a href="index.php" class="btn-link">Back to sign in</a>
+    </div>
+
+<?php else: ?>
     <div class="brand">
         <img src="logo.png" alt="CCSJDM logo">
         <div class="brand-divider"></div>
@@ -186,17 +226,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <h1>Request access</h1>
     <p class="lead">Submit your information to request access to the Class Scheduler system.</p>
 
-    <?php if ($success): ?>
-        <div class="alert alert-success">
-            Your request has been submitted. The system administrator will review it.
-        </div>
-    <?php endif; ?>
-
-    <?php if (!empty($errors)): ?>
+    <?php if (isset($errors['general'])): ?>
+        <div class="alert alert-error"><?= htmlspecialchars($errors['general']) ?></div>
+    <?php elseif (!empty($errors)): ?>
         <div class="alert alert-error">Please fix the highlighted fields below.</div>
     <?php endif; ?>
 
-    <form method="post" action="request-access.php" novalidate>
+    <form method="post" novalidate>
         <div class="field">
             <label for="full_name">Full name</label>
             <input type="text" id="full_name" name="full_name"
@@ -270,10 +306,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </svg>
         Back to sign in
     </a>
+<?php endif; ?>
 </div>
 
 <p class="footer">© 2026 City College of San Jose Del Monte</p>
-
 
 </body>
 </html>

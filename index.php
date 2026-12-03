@@ -1,5 +1,6 @@
 <?php
 session_start();
+require 'db.php';
 
 $error = '';
 $email = '';
@@ -11,15 +12,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($email === '' || $password === '') {
         $error = 'Please enter your email and password.';
     } else {
-        // TODO: replace this with a real database check, for example:
-        // $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ?');
-        // $stmt->execute([$email]);
-        // $user = $stmt->fetch();
-        // if ($user && password_verify($password, $user['password'])) { ... }
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ?');
+        $stmt->execute([$email]);
+        $user = $stmt->fetch();
 
-        $_SESSION['user'] = $email;
-        header('Location: dashboard.php');
-        exit;
+        if ($user && password_verify($password, $user['password'])) {
+            session_regenerate_id(true);
+            $_SESSION['user'] = $user['email'];
+            $_SESSION['role'] = $user['role'];
+            header('Location: dashboard.php');
+            exit;
+        } else {
+            $error = 'Invalid email or password.';
+        }
     }
 }
 ?>
