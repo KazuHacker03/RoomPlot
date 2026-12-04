@@ -25,6 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $errors['email'] = 'Please enter a valid email address.';
+    } elseif (!preg_match('/@ccsjdm\.edu\.ph$/i', $email)) {
+        $errors['email'] = 'Use your @ccsjdm.edu.ph school email address.';
     }
     if (!in_array($role, $roles, true)) {
         $errors['role'] = 'Please select your role.';
@@ -87,10 +89,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="ok-wrap">
         <div class="ok-icon">✓</div>
         <h2>Request submitted!</h2>
-        <p>Your access request has been submitted. You can sign in once the administrator approves it.</p>
+        <p>Your access request has been submitted. After approval, the administrator will give you an Employee ID and a temporary password.</p>
         <div class="pending-box">
             <strong>Pending approval</strong>
-            Your request is awaiting administrator review.
+            Your request is awaiting administrator review. No email is sent automatically.
         </div>
         <a href="index.php" class="btn-link">Back to sign in</a>
     </div>
@@ -128,7 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div class="field">
             <label for="email">Email address</label>
             <input type="email" id="email" name="email"
-                   placeholder="Enter your email"
+                   placeholder="you@ccsjdm.edu.ph"
                    value="<?= htmlspecialchars($email) ?>">
             <?php if (isset($errors['email'])): ?>
                 <div class="error"><?= htmlspecialchars($errors['email']) ?></div>

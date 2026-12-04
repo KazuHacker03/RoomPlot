@@ -14,34 +14,6 @@ $me->execute([$_SESSION['user']]);
 $user = $me->fetch() ?: ['full_name' => $_SESSION['user'], 'role' => ''];
 $userRole = $user['role'] ?: 'User';
 
-// ---------- Sample data (replace with database queries later) ----------
-$stats = [
-    ['label' => 'Total Classrooms', 'value' => 40, 'sub' => 'Across all floors', 'color' => 'blue'],
-    ['label' => 'Occupied Now',     'value' => 7,  'sub' => 'Currently in use',  'color' => 'purple'],
-    ['label' => 'Available Now',    'value' => 33, 'sub' => 'Ready for use',     'color' => 'green'],
-    ['label' => 'Classes Today',    'value' => 9,  'sub' => 'Scheduled today',   'color' => 'pink'],
-    ['label' => 'Pending Approval', 'value' => 10, 'sub' => 'Awaiting decision', 'color' => 'orange'],
-    ['label' => 'Review Alerts',    'value' => 8,  'sub' => 'Needs attention',   'color' => 'red'],
-];
-
-$statuses = ['available', 'occupied', 'maintenance', 'reserved'];
-$floors = [];
-for ($f = 2; $f <= 5; $f++) {
-    for ($r = 1; $r <= 10; $r++) {
-        $no = $f * 100 + $r;
-        $floors[$f][] = ['no' => $no, 'status' => $statuses[($f + $r) % 4]];
-    }
-}
-
-$utilization = [
-    ['floor' => 'Floor 1', 'pct' => 15],
-    ['floor' => 'Floor 2', 'pct' => 6],
-    ['floor' => 'Floor 3', 'pct' => 0],
-    ['floor' => 'Floor 4', 'pct' => 1],
-    ['floor' => 'Floor 5', 'pct' => 0],
-];
-$overallUtil = 5;
-
 $scope = schedule_scope($pdo);
 $todayStmt = $pdo->prepare(
     'SELECT s.*, r.room_no
@@ -51,15 +23,31 @@ $todayStmt = $pdo->prepare(
 );
 $todayStmt->execute(array_merge([(int)date('N')], $scope['params']));
 $timetable = array_map(fn($r) => [
-    'room'      => $r['room_no'],
-    'time'      => date('g:i A', strtotime($r['start_time'])) . ' – ' . date('g:i A', strtotime($r['end_time'])),
-    'course'    => $r['course'],
-    'program'   => trim($r['program'] . ' ' . $r['year_level'] . $r['section']),
-    'professor' => $r['professor'],
-    'status'    => ucfirst($r['status']),
+    'room'       => $r['room_no'],
+    'time'       => date('g:i A', strtotime($r['start_time'])) . ' – ' . date('g:i A', strtotime($r['end_time'])),
+    'course'     => $r['course'],
+    'program'    => trim($r['program'] . ' ' . $r['year_level'] . $r['section']),
+    'professor'  => $r['professor'],
+    'status_key' => $r['status'],
+    'status'     => schedule_status_label($r['status']),
 ], $todayStmt->fetchAll());
 
-$stats[3]['value'] = count($timetable);
+$snapshot = room_snapshot($pdo);
+$pendingSections = pending_section_count($pdo);
+$roomLink = is_admin($pdo) ? 'room-management.php' : 'room-availability.php';
+$pendingLink = is_admin($pdo) ? 'schedule-approvals.php' : 'schedule-reports.php?status=submitted';
+
+$stats = [
+    ['label' => 'Total Classrooms', 'value' => $snapshot['total'], 'sub' => 'Across all floors', 'color' => 'blue', 'href' => $roomLink, 'stat' => 'total'],
+    ['label' => 'Occupied Now',     'value' => $snapshot['occupied'], 'sub' => 'Currently in use', 'color' => 'purple', 'href' => 'room-availability.php', 'stat' => 'occupied'],
+    ['label' => 'Available Now',    'value' => $snapshot['available'], 'sub' => 'Ready for use', 'color' => 'green', 'href' => 'room-availability.php', 'stat' => 'available'],
+    ['label' => 'Classes Today',    'value' => count($timetable), 'sub' => 'Scheduled today', 'color' => 'pink', 'href' => 'schedule-calendar.php', 'stat' => 'classes'],
+    ['label' => 'Pending Approval', 'value' => $pendingSections, 'sub' => 'Sections awaiting approval', 'color' => 'orange', 'href' => $pendingLink, 'stat' => 'pending'],
+];
+
+$floors = $snapshot['floors'];
+$utilization = $snapshot['utilization'];
+$overallUtil = $snapshot['overall'];
 
 $currentDate = date('l, F j, Y');
 ?>
@@ -75,6 +63,7 @@ $currentDate = date('l, F j, Y');
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>
@@ -105,11 +94,11 @@ $currentDate = date('l, F j, Y');
     <!-- Stat cards -->
     <section class="stats">
         <?php foreach ($stats as $s): ?>
-            <div class="stat-card <?= $s['color'] ?>">
+            <a class="stat-card <?= $s['color'] ?>" href="<?= htmlspecialchars($s['href']) ?>">
                 <div class="stat-label"><?= htmlspecialchars($s['label']) ?></div>
-                <div class="stat-value"><?= $s['value'] ?></div>
+                <div class="stat-value" data-stat="<?= htmlspecialchars($s['stat']) ?>"><?= $s['value'] ?></div>
                 <div class="stat-sub"><?= htmlspecialchars($s['sub']) ?></div>
-            </div>
+            </a>
         <?php endforeach; ?>
     </section>
 
@@ -128,7 +117,6 @@ $currentDate = date('l, F j, Y');
                 <span><i style="background:#10b981"></i>Available</span>
                 <span><i style="background:#3b82f6"></i>Occupied</span>
                 <span><i style="background:#f97316"></i>Maintenance</span>
-                <span><i style="background:#8b5cf6"></i>Reserved</span>
             </div>
 
             <?php foreach ($floors as $floorNum => $rooms): ?>
@@ -136,9 +124,9 @@ $currentDate = date('l, F j, Y');
                     <div class="floor-label">Floor<b><?= $floorNum ?></b></div>
                     <div class="room-grid">
                         <?php foreach ($rooms as $room): ?>
-                            <div class="room <?= $room['status'] ?>">
-                                <b><?= $room['no'] ?></b>
-                                <small><?= ucfirst($room['status']) ?></small>
+                            <div class="room <?= htmlspecialchars($room['live_status']) ?>">
+                                <b><?= htmlspecialchars($room['room_no']) ?></b>
+                                <small><?= ucfirst($room['live_status']) ?></small>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -163,13 +151,13 @@ $currentDate = date('l, F j, Y');
                 </div>
             </div>
 
-            <?php foreach ($utilization as $u): ?>
+            <?php foreach ($utilization as $floor => $pct): ?>
                 <div class="util-item">
                     <div class="util-head">
-                        <span><?= $u['floor'] ?></span>
-                        <span><?= $u['pct'] ?>%</span>
+                        <span>Floor <?= (int)$floor ?></span>
+                        <span><?= (int)$pct ?>%</span>
                     </div>
-                    <div class="bar"><span style="width: <?= $u['pct'] ?>%"></span></div>
+                    <div class="bar"><span style="width: <?= (int)$pct ?>%"></span></div>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -205,7 +193,7 @@ $currentDate = date('l, F j, Y');
                         <td><?= htmlspecialchars($t['program']) ?></td>
                         <td><?= htmlspecialchars($t['professor']) ?></td>
                         <td>
-                            <span class="tag <?= strtolower($t['status']) ?>">
+                            <span class="tag <?= htmlspecialchars($t['status_key']) ?>">
                                 <?= htmlspecialchars($t['status']) ?>
                             </span>
                         </td>

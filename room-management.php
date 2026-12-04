@@ -56,17 +56,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($id > 0) {
                 $pdo->prepare('UPDATE rooms SET room_no = ?, type = ?, floor = ?, seats = ?, status = ? WHERE id = ?')
                     ->execute([$no, $type, $floor, $seats, $status, $id]);
+                audit_log($pdo, 'room_updated', "Floor $floor, $seats seats, $status", "Room $no");
                 rm_flash("Room $no updated.", 'success');
             } else {
                 $pdo->prepare('INSERT INTO rooms (room_no, type, floor, seats, status) VALUES (?, ?, ?, ?, ?)')
                     ->execute([$no, $type, $floor, $seats, $status]);
+                audit_log($pdo, 'room_created', "Floor $floor, $seats seats, $status", "Room $no");
                 rm_flash("Room $no added.", 'success');
             }
         }
 
         if ($act === 'delete') {
+            $roomId = (int)($_POST['room_id'] ?? 0);
+            $roomNo = $pdo->prepare('SELECT room_no FROM rooms WHERE id = ?');
+            $roomNo->execute([$roomId]);
+            $roomNo = $roomNo->fetchColumn();
             $pdo->prepare('DELETE FROM rooms WHERE id = ?')
-                ->execute([(int)($_POST['room_id'] ?? 0)]);
+                ->execute([$roomId]);
+            audit_log($pdo, 'room_deleted', 'Room and its classes deleted', 'Room ' . $roomNo);
             rm_flash('Room and its classes deleted.', 'success');
         }
     }
@@ -105,8 +112,9 @@ if ($editId > 0) {
 }
 $form = $edit ?: ['id' => 0, 'room_no' => '', 'type' => $types[0], 'floor' => 2, 'seats' => 40, 'status' => 'available'];
 
-$totalRooms = (int)$pdo->query('SELECT COUNT(*) FROM rooms')->fetchColumn();
-$availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'available'")->fetchColumn();
+$snapshot = room_snapshot($pdo);
+$totalRooms = $snapshot['total'];
+$availRooms = $snapshot['available'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -119,6 +127,7 @@ $availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'avail
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>
@@ -144,8 +153,9 @@ $availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'avail
 
     <div class="stats">
         <div class="stat"><div class="label">Total rooms</div><div class="value"><?= $totalRooms ?></div></div>
-        <div class="stat"><div class="label">Available</div><div class="value"><?= $availRooms ?></div></div>
-        <div class="stat"><div class="label">Maintenance</div><div class="value"><?= $totalRooms - $availRooms ?></div></div>
+        <div class="stat"><div class="label">Available now</div><div class="value"><?= $availRooms ?></div></div>
+        <div class="stat"><div class="label">Occupied now</div><div class="value"><?= $snapshot['occupied'] ?></div></div>
+        <div class="stat"><div class="label">Maintenance</div><div class="value"><?= $snapshot['maintenance'] ?></div></div>
     </div>
 
     <!-- Filter -->

@@ -97,6 +97,10 @@
         .block.pending { opacity: .7; border: 1px dashed currentColor; }
         .block b { display: block; font-size: 11px; }
         .block small { display: block; opacity: .85; }
+        .block .status-note, .week-item .status-note {
+            display: block; margin-top: 2px; font-size: 9px; font-weight: 700;
+            text-transform: uppercase; letter-spacing: .04em; opacity: .9;
+        }
 
         /* ---------- Week ---------- */
         .week-grid { display: grid; grid-template-columns: repeat(7, minmax(150px, 1fr)); gap: 10px; overflow-x: auto; }

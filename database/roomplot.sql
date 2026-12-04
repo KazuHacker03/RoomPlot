@@ -44,6 +44,7 @@ CREATE TABLE users (
   id INT(11) NOT NULL AUTO_INCREMENT,
   full_name VARCHAR(150) NOT NULL DEFAULT '',
   email VARCHAR(150) NOT NULL,
+  employee_id VARCHAR(20) NOT NULL,
   password VARCHAR(255) NOT NULL,
   role VARCHAR(50) NOT NULL DEFAULT 'Viewer',
   access_level VARCHAR(20) NOT NULL DEFAULT 'viewer',
@@ -52,6 +53,7 @@ CREATE TABLE users (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY email (email),
+  UNIQUE KEY employee_id (employee_id),
   KEY school_code (school_code),
   CONSTRAINT users_school FOREIGN KEY (school_code) REFERENCES schools (code)
     ON UPDATE CASCADE ON DELETE SET NULL
@@ -175,6 +177,24 @@ CREATE TABLE professor_subjects (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- ------------------------------------------------------------
+-- Audit trail
+-- ------------------------------------------------------------
+CREATE TABLE audit_logs (
+  id INT(11) NOT NULL AUTO_INCREMENT,
+  user_email VARCHAR(150) DEFAULT NULL,
+  employee_id VARCHAR(20) DEFAULT NULL,
+  action VARCHAR(60) NOT NULL,
+  target VARCHAR(150) NOT NULL DEFAULT '',
+  details TEXT,
+  ip_address VARCHAR(45) DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY created_at (created_at),
+  KEY action (action),
+  KEY user_email (user_email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- ------------------------------------------------------------
 -- Seed: schools
 -- ------------------------------------------------------------
 INSERT INTO schools (code, name) VALUES
@@ -184,55 +204,55 @@ INSERT INTO schools (code, name) VALUES
 ('SCJPAG', 'School of Criminal Justice and Public Administration and Governance');
 
 -- ------------------------------------------------------------
--- Seed: demo accounts (password in parentheses)
---   Administrator  admin@ccsjdm.edu.ph      (Admin@123)
---   Administrator  haroldcacho16@gmail.com  (Harold013)
---   Dean           dean@ccsjdm.edu.ph       (Dean@1234)  SAS
---   Program Chair  chair@ccsjdm.edu.ph      (Chair@1234) BSIT
---   Professor      professor@ccsjdm.edu.ph  (Prof@1234)
---   Professor      mreyes@ccsjdm.edu.ph     (Prof@1234)
---   Professor      asantos@ccsjdm.edu.ph    (Prof@1234)
---   Professor      lcruz@ccsjdm.edu.ph      (Prof@1234)
---   Professor      rlim@ccsjdm.edu.ph       (Prof@1234)
---   Professor      gdelacruz@ccsjdm.edu.ph  (Prof@1234)
---   Professor      pgarcia@ccsjdm.edu.ph    (Prof@1234)
---   Professor      ebautista@ccsjdm.edu.ph  (Prof@1234)
+-- Seed: demo accounts (Employee ID, email)
+--   EMP-0001  haroldcacho16@gmail.com      Administrator
+--   EMP-0002  admin@ccsjdm.edu.ph          Administrator
+--   EMP-0003  dean@ccsjdm.edu.ph           Dean, SAS
+--   EMP-0004  chair@ccsjdm.edu.ph          Program Chair, BSIT
+--   EMP-0005  professor@ccsjdm.edu.ph      Professor, SAS
+--   EMP-0006  mreyes@ccsjdm.edu.ph         Professor, SAS
+--   EMP-0007  asantos@ccsjdm.edu.ph        Professor, SAS
+--   EMP-0008  lcruz@ccsjdm.edu.ph          Professor, SAS
+--   EMP-0009  rlim@ccsjdm.edu.ph           Professor, SBAA
+--   EMP-0010  gdelacruz@ccsjdm.edu.ph      Professor, SED
+--   EMP-0011  pgarcia@ccsjdm.edu.ph        Professor, SAS
+--   EMP-0012  ebautista@ccsjdm.edu.ph      Professor, SCJPAG
 -- ------------------------------------------------------------
-INSERT INTO users (full_name, email, password, role, access_level, school_code, must_change_password) VALUES
-('Harold Cacho', 'haroldcacho16@gmail.com',
+INSERT INTO users (full_name, email, employee_id, password, role, access_level, school_code, must_change_password) VALUES
+('Harold Cacho', 'haroldcacho16@gmail.com', 'EMP-0001',
  '$2y$10$QKEhrn0yB/GkSsGjYmV/a.eAWPPhj3T2QbVJZJuHbgCp.G89A4.XS',
- 'Administrator', 'admin', NULL, 0),
-('System Administrator', 'admin@ccsjdm.edu.ph',
+ 'Administrator', 'admin', NULL, 1),
+('System Administrator', 'admin@ccsjdm.edu.ph', 'EMP-0002',
  '$2y$10$GJKzEWNXwq/A5Ceer0DUgOYjHUlQ2NwCAMyy9l.lNTtcXS6OfYp5O',
- 'Administrator', 'admin', NULL, 0),
-('Maria Santos', 'dean@ccsjdm.edu.ph',
+ 'Administrator', 'admin', NULL, 1),
+('Maria Santos', 'dean@ccsjdm.edu.ph', 'EMP-0003',
  '$2y$10$N.1zmmDQG6QJEdtnCwemj.hn7bXgFPfSDPOdUEZCx3DN41uVNFCHq',
  'Dean', 'editor', 'SAS', 0),
-('Prof. Alan Santos', 'chair@ccsjdm.edu.ph',
+('Prof. Alan Santos', 'chair@ccsjdm.edu.ph', 'EMP-0004',
  '$2y$10$g0sbefU3BeS/xpBIYeqgcO1PQogkxq5PnC9BSyXOkV0ycgNnRFPqe',
  'Program Chair', 'editor', 'SAS', 0),
-('Ms. Liza Cruz', 'professor@ccsjdm.edu.ph',
+('Ms. Liza Cruz', 'professor@ccsjdm.edu.ph', 'EMP-0005',
  '$2y$10$XSkfOlmMdcAJ71obEi9wtemR/XvGmx8DRMDZjo1OIFVMz85B.01zi',
  'Professor', 'viewer', 'SAS', 0),
-('Dr. Maria Reyes', 'mreyes@ccsjdm.edu.ph',
+('Dr. Maria Reyes', 'mreyes@ccsjdm.edu.ph', 'EMP-0006',
  '$2y$10$XSkfOlmMdcAJ71obEi9wtemR/XvGmx8DRMDZjo1OIFVMz85B.01zi',
  'Professor', 'viewer', 'SAS', 0),
-('Prof. Alan Santos', 'asantos@ccsjdm.edu.ph',
+('Prof. Alan Santos', 'asantos@ccsjdm.edu.ph', 'EMP-0007',
  '$2y$10$XSkfOlmMdcAJ71obEi9wtemR/XvGmx8DRMDZjo1OIFVMz85B.01zi',
  'Professor', 'viewer', 'SAS', 0),
-('Ms. Liza Cruz', 'lcruz@ccsjdm.edu.ph',
+('Ms. Liza Cruz', 'lcruz@ccsjdm.edu.ph', 'EMP-0008',
  '$2y$10$XSkfOlmMdcAJ71obEi9wtemR/XvGmx8DRMDZjo1OIFVMz85B.01zi',
  'Professor', 'viewer', 'SAS', 0),
-('Dr. Ramon Lim', 'rlim@ccsjdm.edu.ph',
+('Dr. Ramon Lim', 'rlim@ccsjdm.edu.ph', 'EMP-0009',
  '$2y$10$XSkfOlmMdcAJ71obEi9wtemR/XvGmx8DRMDZjo1OIFVMz85B.01zi',
  'Professor', 'viewer', 'SBAA', 0),
-('Dr. Grace Dela Cruz', 'gdelacruz@ccsjdm.edu.ph',
+('Dr. Grace Dela Cruz', 'gdelacruz@ccsjdm.edu.ph', 'EMP-0010',
  '$2y$10$XSkfOlmMdcAJ71obEi9wtemR/XvGmx8DRMDZjo1OIFVMz85B.01zi',
  'Professor', 'viewer', 'SED', 0),
-('Engr. Paolo Garcia', 'pgarcia@ccsjdm.edu.ph',
+('Engr. Paolo Garcia', 'pgarcia@ccsjdm.edu.ph', 'EMP-0011',
  '$2y$10$XSkfOlmMdcAJ71obEi9wtemR/XvGmx8DRMDZjo1OIFVMz85B.01zi',
  'Professor', 'viewer', 'SAS', 0),
-('Dr. Elena Bautista', 'ebautista@ccsjdm.edu.ph',
+('Dr. Elena Bautista', 'ebautista@ccsjdm.edu.ph', 'EMP-0012',
  '$2y$10$XSkfOlmMdcAJ71obEi9wtemR/XvGmx8DRMDZjo1OIFVMz85B.01zi',
  'Professor', 'viewer', 'SCJPAG', 0);
 
@@ -244,7 +264,7 @@ INSERT INTO programs (code, name, chair, school_code) VALUES
 ('BSIT',   'BS in Information Technology',                  'Prof. Alan Santos',    'SAS'),
 ('BSCS',   'BS in Computer Science',                        'Ms. Liza Cruz',        'SAS'),
 ('BSBA',   'BS in Business Administration',                 'Dr. Ramon Lim',        'SBAA'),
-('BSED',   'Bachelor of Secondary Education',               'Dr. Grace Dela Cruz',  'SED'),
+('BSED',   'BS in Secondary Education',                     'Dr. Grace Dela Cruz',  'SED'),
 ('BSEE',   'BS in Electrical Engineering',                  'Engr. Paolo Garcia',   'SAS'),
 ('BSCrim', 'BS in Criminology',                             'Dr. Elena Bautista',   'SCJPAG');
 
@@ -330,8 +350,4 @@ INSERT INTO room_schedules
 ((SELECT id FROM rooms WHERE room_no='410'), 'Engr. Paolo Garcia', 'EE101',   'BSEE',  '3','A',6,'08:00:00','09:30:00','pending'),
 ((SELECT id FROM rooms WHERE room_no='402'), 'Dr. Elena Bautista', 'CRIM101', 'BSCrim','1','A',2,'08:00:00','09:30:00','submitted');
 
--- ------------------------------------------------------------
--- Seed: one pending access request so the approval page has data
--- ------------------------------------------------------------
-INSERT INTO access_requests (full_name, email, role, department, status) VALUES
-('Test Applicant', 'test@school.edu.ph', 'Professor', 'SAS', 'pending');
+

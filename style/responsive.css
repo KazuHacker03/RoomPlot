@@ -21,10 +21,6 @@ svg {
 }
 
 @media (max-width: 900px) {
-  /* Leave room for the fixed hamburger button */
-  main.main {
-    padding-top: 64px !important;
-  }
   .topbar,
   .card-head {
     flex-wrap: wrap;

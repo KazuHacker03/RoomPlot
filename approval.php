@@ -43,6 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('This email already has an account.', 'error');
             } else {
                 $tempPassword = bin2hex(random_bytes(4));
+                $employeeId   = generate_employee_id($pdo);
 
                 if ($req['role'] === 'Dean') {
                     $schoolCheck = $pdo->prepare('SELECT code FROM schools WHERE code = ?');
@@ -60,10 +61,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->beginTransaction();
-                $pdo->prepare('INSERT INTO users (full_name, email, password, role, access_level, school_code, must_change_password) VALUES (?, ?, ?, ?, ?, ?, 1)')
+                $pdo->prepare('INSERT INTO users (full_name, email, employee_id, password, role, access_level, school_code, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, 1)')
                     ->execute([
                         $req['full_name'],
                         $req['email'],
+                        $employeeId,
                         password_hash($tempPassword, PASSWORD_DEFAULT),
                         $req['role'],
                         access_for_role($req['role']),
@@ -73,11 +75,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$id]);
                 $pdo->commit();
 
-                flash('Approved. Account created for ' . $req['email'] . '.', 'success', $tempPassword);
+                audit_log($pdo, 'access_approved', 'Role: ' . $req['role'] . ', School: ' . $schoolCode, $req['email']);
+                flash('Approved. Employee ID: ' . $employeeId . ' for ' . $req['email'] . '.', 'success', $tempPassword);
             }
         } elseif ($action === 'reject') {
             $pdo->prepare("UPDATE access_requests SET status = 'rejected' WHERE id = ?")
                 ->execute([$id]);
+            audit_log($pdo, 'access_rejected', 'Role: ' . $req['role'], $req['email']);
             flash('Request rejected.', 'success');
         }
     }
@@ -103,7 +107,6 @@ if (strpos($admin['full_name'], ' ') !== false) {
 }
 
 $requests      = $pdo->query('SELECT * FROM access_requests ORDER BY created_at DESC')->fetchAll();
-$scheduleCount = 10; // sample
 
 $statusLabels = ['pending' => 'Pending Review', 'approved' => 'Approved', 'rejected' => 'Rejected'];
 $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pending'));
@@ -120,6 +123,7 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>
@@ -134,18 +138,15 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
         <div>
             <div class="eyebrow">Campus room scheduling</div>
             <h1>Access Requests</h1>
-            <p>Plan, coordinate, and keep your campus connected.</p>
+            <p>Review staff requests and issue Employee IDs.</p>
         </div>
-        <?php if (can_edit($pdo)): ?>
-            <a href="schedule-calendar.php" class="btn-create">+ Create schedule</a>
-        <?php endif; ?>
     </div>
 
     <div class="meta">
         <div><span class="dot">●</span> <?= date('l, F j, Y') ?> · Week 9 of 18</div>
         <div>
-            <span>Viewing as</span>
-            <span class="select"><?= htmlspecialchars($admin['role']) ?> ⌄</span>
+            <span>Signed in as</span>
+            <span><?= htmlspecialchars($admin['role']) ?></span>
         </div>
     </div>
 
@@ -153,7 +154,7 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
         <div class="alert alert-<?= $msgType === 'success' ? 'success' : 'error' ?>">
             <?= htmlspecialchars($message) ?>
             <?php if ($tempPassword): ?>
-                <br>Temporary password (give it to the user and change it immediately):
+                <br>Temporary password (share it securely; the user must change it at first sign-in):
                 <code><?= htmlspecialchars($tempPassword) ?></code>
             <?php endif; ?>
         </div>
@@ -161,7 +162,6 @@ $pendingCount = count(array_filter($requests, fn($r) => $r['status'] === 'pendin
 
     <div class="tabs">
         <a href="approval.php" class="active">Access requests <span class="count"><?= $pendingCount ?></span></a>
-        <a href="schedule-approvals.php">Schedules <span class="count"><?= $scheduleCount ?></span></a>
     </div>
 
     <div style="height:12px"></div>

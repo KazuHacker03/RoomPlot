@@ -1,6 +1,7 @@
 <?php
 session_start();
 require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
 // Must be signed in (Admin, Editor, or Viewer)
 if (!isset($_SESSION['user'])) {
@@ -39,11 +40,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!$mustChange && !password_verify($current, $row['password'])) {
         $message = 'Current password is incorrect.';
         $msgType = 'error';
-    } elseif (strlen($new) < 8) {
-        $message = 'The new password must be at least 8 characters.';
-        $msgType = 'error';
-    } elseif (!preg_match('/[A-Za-z]/', $new) || !preg_match('/\d/', $new)) {
-        $message = 'The new password must contain letters and numbers.';
+    } elseif (($policyError = password_policy_error($new)) !== null) {
+        $message = $policyError;
         $msgType = 'error';
     } elseif ($new !== $confirm) {
         $message = 'New password and confirmation do not match.';
@@ -60,6 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute([password_hash($new, PASSWORD_DEFAULT), $_SESSION['user']]);
         }
         $mustChange = false;
+        audit_log($pdo, 'password_changed', 'Password updated by user', $row['employee_id'] ?? '');
 
         session_regenerate_id(true);
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -93,6 +92,7 @@ $eye = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="curr
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>

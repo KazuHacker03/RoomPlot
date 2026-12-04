@@ -98,15 +98,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                        AND day_num = ? AND start_time < ? AND end_time > ?');
                 $c2->execute([$prog, $year, $sec, $day, $endT, $startT]);
 
+                // Is the same professor already teaching in another room at this time?
+                $c3 = $pdo->prepare('SELECT COUNT(*) FROM room_schedules
+                                     WHERE professor = ? AND day_num = ?
+                                       AND start_time < ? AND end_time > ?');
+                $c3->execute([$prof, $day, $endT, $startT]);
+
                 if ($c1->fetchColumn() > 0) {
                     $err = 'This room already has a class at that time.';
                 } elseif ($c2->fetchColumn() > 0) {
                     $err = 'This section already has a class at that time.';
+                } elseif ($c3->fetchColumn() > 0) {
+                    $err = 'This professor already has a class at that time.';
                 } else {
                     $pdo->prepare('INSERT INTO room_schedules
                         (room_id, day_num, start_time, end_time, course, section, professor, program, year_level, status)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                         ->execute([$roomId, $day, $startT, $endT, $course, $sec, $prof, $prog, $year, 'pending']);
+                    audit_log($pdo, 'class_created', "$prog $year$sec · $course · $start-$end · $prof", 'Room ID ' . $roomId);
                     flash('Class added. Click "Submit section timetable" when done.', 'success');
                 }
             }
@@ -120,12 +129,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("UPDATE room_schedules SET status = 'submitted'
                            WHERE program = ? AND year_level = ? AND section = ? AND status = 'pending'")
                 ->execute([$_POST['sp'] ?? '', $_POST['sy'] ?? '', $_POST['ss'] ?? '']);
+            audit_log($pdo, 'schedule_submitted', 'Section timetable submitted', ($_POST['sp'] ?? '') . ' ' . ($_POST['sy'] ?? '') . ($_POST['ss'] ?? ''));
             flash('Section timetable submitted.', 'success');
         }
 
         if ($act === 'delete') {
             $pdo->prepare("DELETE FROM room_schedules WHERE id = ? AND status = 'pending'")
                 ->execute([(int)($_POST['id'] ?? 0)]);
+            audit_log($pdo, 'class_deleted', 'Pending class deleted', 'Class ID ' . (int)($_POST['id'] ?? 0));
             flash('Class deleted.', 'success');
         }
     }
@@ -214,6 +225,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>
@@ -298,6 +310,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
             <input type="hidden" name="action" value="add">
             <input type="hidden" name="year_level" value="<?= htmlspecialchars($sy) ?>">
             <input type="hidden" name="section" value="<?= htmlspecialchars($ss) ?>">
+            <input type="hidden" name="program" value="<?= htmlspecialchars($sp) ?>">
 
             <div>
                 <label>Room</label>
@@ -345,14 +358,6 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                 </datalist>
             </div>
             <div>
-                <label>Program</label>
-                <select name="program" required>
-                    <?php foreach ($programs as $p): ?>
-                        <option value="<?= $p ?>" <?= $p === $sp ? 'selected' : '' ?>><?= $p ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div>
                 <button type="submit" class="btn btn-primary" style="width:100%;">+ Add class</button>
             </div>
         </form>
@@ -380,7 +385,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                             <td>Room <?= htmlspecialchars($s['room_no']) ?></td>
                             <td><?= htmlspecialchars($s['course']) ?></td>
                             <td><?= htmlspecialchars($s['professor']) ?></td>
-                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(ucfirst($s['status'])) ?></span></td>
+                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></span></td>
                             <td style="text-align:right;">
                                 <?php if ($s['status'] === 'pending'): ?>
                                     <form method="post" action="" data-confirm="Delete this class?" style="display:inline;">
@@ -529,7 +534,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                             <td><?= htmlspecialchars(trim($s['program'] . ' ' . $s['year_level'] . $s['section'])) ?></td>
                             <td><?= htmlspecialchars($s['course']) ?></td>
                             <td><?= htmlspecialchars($s['professor']) ?></td>
-                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(ucfirst($s['status'])) ?></span></td>
+                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></span></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

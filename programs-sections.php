@@ -64,10 +64,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare('UPDATE room_schedules SET program = ? WHERE program = ?')->execute([$code, $oldCode]);
                 }
                 $pdo->commit();
+                audit_log($pdo, 'program_updated', "School: $school, Chair: $chair", $code);
                 pg_flash('Program updated.', 'success');
             } else {
                 $pdo->prepare('INSERT INTO programs (code, name, chair, school_code) VALUES (?, ?, ?, ?)')
                     ->execute([$code, $name, $chair, $school]);
+                audit_log($pdo, 'program_created', "School: $school, Chair: $chair", $code);
                 pg_flash('Program added.', 'success');
             }
         }
@@ -88,6 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $pdo->prepare('DELETE FROM sections WHERE program_code = ?')->execute([$code]);
                     $pdo->prepare('DELETE FROM programs WHERE id = ?')->execute([(int)($_POST['id'] ?? 0)]);
+                    audit_log($pdo, 'program_deleted', 'Program and sections deleted', $code);
                     pg_flash("$code deleted.", 'success');
                 }
             }
@@ -113,11 +116,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
                 pg_flash("Generated Sections A–D for all year levels of $code.", 'success');
+                audit_log($pdo, 'sections_generated', 'Sections A-D for all year levels', $code);
             } elseif (!in_array($year, $years, true) || !preg_match('/^[A-Z]{1,5}$/', $sec)) {
                 pg_flash('Select a year level and enter a section (letters only).', 'error');
             } else {
                 $ins->execute([$code, $year, $sec]);
                 if ($ins->rowCount() > 0) {
+                    audit_log($pdo, 'section_created', "Year $year", "$code $year$sec");
                     pg_flash("Added $code $year$sec.", 'success');
                 } else {
                     pg_flash('That section already exists.', 'error');
@@ -140,6 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     pg_flash('Cannot delete. This section still has classes.', 'error');
                 } else {
                     $pdo->prepare('DELETE FROM sections WHERE id = ?')->execute([$row['id']]);
+                    audit_log($pdo, 'section_deleted', 'Section deleted', $row['program_code'] . ' ' . $row['year_level'] . $row['section_name']);
                     pg_flash('Section deleted.', 'success');
                 }
             }
@@ -190,6 +196,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>

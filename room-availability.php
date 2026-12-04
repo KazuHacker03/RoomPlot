@@ -1,6 +1,7 @@
 <?php
 session_start();
 require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
 if (!isset($_SESSION['user'])) {
     header('Location: index.php');
@@ -53,9 +54,11 @@ foreach ($sc->fetchAll() as $s) {
 // ---------- Status per room ----------
 $cards = [];
 $countOccupied = 0;
+$countMaintenance = 0;
 
 foreach ($rooms as $room) {
     $classes = $byRoom[$room['id']] ?? [];
+    $maintenance = $room['status'] === 'maintenance';
 
     $current = null;
     $next    = null;
@@ -82,31 +85,37 @@ foreach ($rooms as $room) {
         $slots[] = $busy;
     }
 
-    $occupied = $current !== null;
-    if ($occupied) {
+    $occupied = !$maintenance && $current !== null;
+    if ($maintenance) {
+        $countMaintenance++;
+        $nextAvail = 'Unavailable for maintenance';
+    } elseif ($occupied) {
         $countOccupied++;
-        $nextAvail = fmt($current['end_time']);
+        $nextAvail = 'Until ' . fmt($current['end_time']);
     } elseif ($next) {
-        $nextAvail = 'Now · until ' . fmt($next['start_time']);
+        $nextAvail = 'Free until ' . fmt($next['start_time']);
+    } elseif ($isToday) {
+        $nextAvail = 'No more classes today';
     } else {
-        $nextAvail = 'Now';
+        $nextAvail = 'No classes scheduled';
     }
 
     $cards[] = [
-        'id'        => $room['id'],
-        'room_no'   => $room['room_no'],
-        'type'      => $room['type'],
-        'seats'     => $room['seats'],
-        'floor'     => $room['floor'],
-        'occupied'  => $occupied,
-        'current'   => $current,
-        'next'      => $next,
-        'nextAvail' => $nextAvail,
-        'slots'     => $slots,
+        'id'          => $room['id'],
+        'room_no'     => $room['room_no'],
+        'type'        => $room['type'],
+        'seats'       => $room['seats'],
+        'floor'       => $room['floor'],
+        'occupied'    => $occupied,
+        'maintenance' => $maintenance,
+        'current'     => $current,
+        'next'        => $next,
+        'nextAvail'   => $nextAvail,
+        'slots'       => $slots,
     ];
 }
 
-$countAvailable = count($cards) - $countOccupied;
+$countAvailable = count($cards) - $countOccupied - $countMaintenance;
 
 // ---------- Sidebar data ----------
 $currentPage = basename($_SERVER['PHP_SELF']);
@@ -127,6 +136,7 @@ function viewLink($v) {
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>
@@ -148,7 +158,11 @@ function viewLink($v) {
 
     <div class="meta">
         <div><span class="dot">●</span> <?= $dt->format('l, F j, Y') ?> · <?= $isToday ? 'Today' : 'Selected date' ?></div>
-        <div><?= $countAvailable ?> available · <?= $countOccupied ?> occupied</div>
+        <div>
+            <span data-count="total"><?= count($cards) ?></span> total ·
+            <span data-count="available"><?= $countAvailable ?></span> available ·
+            <span data-count="occupied"><?= $countOccupied ?></span> occupied
+        </div>
     </div>
 
     <form method="get" class="filters">
@@ -194,8 +208,8 @@ function viewLink($v) {
                 <div class="card">
                     <div class="card-top">
                         <div class="card-icon">▢</div>
-                        <span class="pill <?= $c['occupied'] ? 'occupied' : 'available' ?>">
-                            <?= $c['occupied'] ? 'Occupied' : 'Available' ?>
+                        <span class="pill <?= $c['maintenance'] ? 'maintenance' : ($c['occupied'] ? 'occupied' : 'available') ?>">
+                            <?= $c['maintenance'] ? 'Maintenance' : ($c['occupied'] ? 'Occupied' : 'Available') ?>
                         </span>
                     </div>
 
@@ -211,7 +225,7 @@ function viewLink($v) {
                         <?php elseif ($c['next']): ?>
                             <?= fmt($c['next']['start_time']) ?> · <?= htmlspecialchars($c['next']['course']) ?>
                         <?php else: ?>
-                            No upcoming classes
+                            <?= $isToday ? 'No more classes today' : 'No classes scheduled' ?>
                         <?php endif; ?>
                     </div>
 
@@ -250,15 +264,15 @@ function viewLink($v) {
                             <td><?= htmlspecialchars($c['type']) ?></td>
                             <td><?= $c['seats'] ?></td>
                             <td>
-                                <span class="pill <?= $c['occupied'] ? 'occupied' : 'available' ?>">
-                                    <?= $c['occupied'] ? 'Occupied' : 'Available' ?>
+                                <span class="pill <?= $c['maintenance'] ? 'maintenance' : ($c['occupied'] ? 'occupied' : 'available') ?>">
+                                    <?= $c['maintenance'] ? 'Maintenance' : ($c['occupied'] ? 'Occupied' : 'Available') ?>
                                 </span>
                             </td>
                             <td>
                                 <?php if ($c['next']): ?>
                                     <?= fmt($c['next']['start_time']) ?> · <?= htmlspecialchars($c['next']['course']) ?>
                                 <?php else: ?>
-                                    No upcoming classes
+                                    <?= $isToday ? 'No more classes today' : 'No classes scheduled' ?>
                                 <?php endif; ?>
                             </td>
                             <td><?= htmlspecialchars($c['nextAvail']) ?></td>

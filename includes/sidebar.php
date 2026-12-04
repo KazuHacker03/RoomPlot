@@ -3,13 +3,13 @@
 // Requires: $pdo and $_SESSION['user'] to be set.
 
 $sbStmt = $pdo->prepare(
-    'SELECT u.full_name, u.role, u.email, u.access_level, u.school_code, s.name AS school_name
+    'SELECT u.full_name, u.role, u.email, u.employee_id, u.access_level, u.school_code, s.name AS school_name
      FROM users u LEFT JOIN schools s ON s.code = u.school_code
      WHERE u.email = ?'
 );
 $sbStmt->execute([$_SESSION['user']]);
 $sbMe = $sbStmt->fetch() ?: [
-    'full_name' => '', 'role' => '', 'email' => $_SESSION['user'],
+    'full_name' => '', 'role' => '', 'email' => $_SESSION['user'], 'employee_id' => '',
     'access_level' => 'viewer', 'school_code' => null, 'school_name' => null,
 ];
 
@@ -73,6 +73,8 @@ if ($sbIsAdmin) {
         ['href' => 'approval.php',            'label' => 'Access Requests',       'icon' => 'shield', 'badge' => $pendingAccess],
         ['href' => 'passwordresets.php',      'label' => 'Password Resets',       'icon' => 'forgot', 'badge' => $pendingReset],
         ['href' => 'schedule-approvals.php',  'label' => 'Schedule Approvals',    'icon' => 'check'],
+        ['href' => 'audit-log.php',           'label' => 'Audit Log',             'icon' => 'shield'],
+        ['href' => 'backup.php',              'label' => 'Backup & Export',       'icon' => 'report'],
     ];
 }
 
@@ -83,7 +85,39 @@ $sbAccount = [
 ?>
 
 
-<button class="sb-toggle" id="sbToggle" aria-label="Open menu" aria-expanded="false">☰</button>
+<script>
+(function () {
+    var root = document.documentElement;
+
+    function apply(dark) {
+        if (dark) {
+            root.dataset.theme = 'dark';
+        } else {
+            delete root.dataset.theme;
+        }
+        var btn = document.getElementById('themeToggle');
+        if (btn) {
+            btn.setAttribute('aria-pressed', String(dark));
+            var label = btn.querySelector('.sb-theme-label');
+            if (label) label.textContent = dark ? 'Light mode' : 'Dark mode';
+        }
+        try { localStorage.setItem('roomplot-theme', dark ? 'dark' : 'light'); } catch (e) {}
+    }
+
+    try {
+        if (localStorage.getItem('roomplot-theme') === 'dark') root.dataset.theme = 'dark';
+    } catch (e) {}
+
+    document.addEventListener('DOMContentLoaded', function () {
+        var btn = document.getElementById('themeToggle');
+        if (!btn) return;
+        apply(root.dataset.theme === 'dark');
+        btn.addEventListener('click', function () {
+            apply(root.dataset.theme !== 'dark');
+        });
+    });
+})();
+</script>
 <div class="sb-overlay" id="sbOverlay"></div>
 <aside class="sidebar" id="sidebar">
     <div class="sb-brand">
@@ -98,6 +132,13 @@ $sbAccount = [
         Main Campus
         <small>Academic Year 2025–2026</small>
     </div>
+
+    <button type="button" class="sb-theme" id="themeToggle" aria-pressed="false">
+        <span class="sb-ico" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </span>
+        <span class="sb-theme-label">Dark mode</span>
+    </button>
 
     <div class="sb-label">Workspace</div>
     <nav class="sb-nav">
@@ -122,19 +163,21 @@ $sbAccount = [
         </nav>
     <?php endif; ?>
 
-    <div class="sb-label">Account</div>
-    <nav class="sb-nav">
-        <?php foreach ($sbAccount as $item): ?>
-            <a href="<?= $item['href'] ?>" class="<?= $sbCurrent === $item['href'] ? 'active' : '' ?>">
-                <span class="sb-ico"><?= sbIcon($item['icon']) ?></span>
-                <?= htmlspecialchars($item['label']) ?>
-            </a>
-        <?php endforeach; ?>
-    </nav>
-
     <div class="sb-help">
         <strong>A little help with planning?</strong>
         Make room for the best schedule.
+    </div>
+
+    <div class="sb-account">
+        <div class="sb-label">Account</div>
+        <nav class="sb-nav">
+            <?php foreach ($sbAccount as $item): ?>
+                <a href="<?= $item['href'] ?>" class="<?= $sbCurrent === $item['href'] ? 'active' : '' ?>">
+                    <span class="sb-ico"><?= sbIcon($item['icon']) ?></span>
+                    <?= htmlspecialchars($item['label']) ?>
+                </a>
+            <?php endforeach; ?>
+        </nav>
     </div>
 
     <div class="sb-user">
@@ -145,6 +188,9 @@ $sbAccount = [
                 <?= htmlspecialchars($sbMe['role'] ?? '') ?>
                 · <?= $sbIsAdmin ? 'Admin' : ($sbIsEditor ? 'Editor' : 'Viewer') ?>
             </div>
+            <?php if (!empty($sbMe['employee_id'])): ?>
+                <div class="sb-user-id"><?= htmlspecialchars($sbMe['employee_id']) ?></div>
+            <?php endif; ?>
             <?php if (!empty($sbMe['school_name'])): ?>
                 <div class="sb-user-school"><?= htmlspecialchars($sbMe['school_code'] . ' · ' . $sbMe['school_name']) ?></div>
             <?php endif; ?>

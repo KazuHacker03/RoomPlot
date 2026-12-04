@@ -73,6 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 ps_sync_subjects($pdo, $id, $subjectIds);
                 $pdo->commit();
+                audit_log($pdo, 'professor_updated', "Department: $dept", $name);
                 ps_flash('Professor updated.', 'success');
             } else {
                 $pdo->beginTransaction();
@@ -80,6 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$name, $email, $dept]);
                 ps_sync_subjects($pdo, (int)$pdo->lastInsertId(), $subjectIds);
                 $pdo->commit();
+                audit_log($pdo, 'professor_created', "Department: $dept", $name);
                 ps_flash('Professor added.', 'success');
             }
             $redirectTab = 'professors';
@@ -100,6 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ps_flash('Cannot delete. This professor still has classes.', 'error');
                 } else {
                     $pdo->prepare('DELETE FROM professors WHERE id = ?')->execute([$id]);
+                    audit_log($pdo, 'professor_deleted', 'Professor deleted', $pName);
                     ps_flash('Professor deleted.', 'success');
                 }
             }
@@ -134,18 +137,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($id > 0) {
                 $pdo->prepare('UPDATE subjects SET code = ?, title = ?, units = ?, program_code = ? WHERE id = ?')
                     ->execute([$code, $title, $units, $program ?: null, $id]);
+                audit_log($pdo, 'subject_updated', "Program: $program, Units: $units", $code);
                 ps_flash('Subject updated.', 'success');
             } else {
                 $pdo->prepare('INSERT INTO subjects (code, title, units, program_code) VALUES (?, ?, ?, ?)')
                     ->execute([$code, $title, $units, $program ?: null]);
+                audit_log($pdo, 'subject_created', "Program: $program, Units: $units", $code);
                 ps_flash('Subject added.', 'success');
             }
             $redirectTab = 'subjects';
         }
 
         if ($act === 'delete_subj') {
+            $sid = (int)($_POST['id'] ?? 0);
+            $s = $pdo->prepare('SELECT code FROM subjects WHERE id = ?');
+            $s->execute([$sid]);
+            $sCode = $s->fetchColumn();
             $pdo->prepare('DELETE FROM subjects WHERE id = ?')
-                ->execute([(int)($_POST['id'] ?? 0)]);
+                ->execute([$sid]);
+            audit_log($pdo, 'subject_deleted', 'Subject deleted', $sCode);
             ps_flash('Subject deleted.', 'success');
             $redirectTab = 'subjects';
         }
@@ -214,6 +224,7 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>

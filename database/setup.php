@@ -45,15 +45,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['confirm'] ?? '') === 'yes'
 <?php if ($done): ?>
     <h1>Setup complete</h1>
     <p>Database: <b>roomplot</b></p>
-        <p><b>Demo accounts</b></p>
+        <p><b>Demo Employee IDs</b></p>
         <p>
-            Administrator: <b>admin@ccsjdm.edu.ph</b> / <b>Admin@123</b><br>
-        Dean (SAS): <b>dean@ccsjdm.edu.ph</b> / <b>Dean@1234</b><br>
-        Program Chair (BSIT): <b>chair@ccsjdm.edu.ph</b> / <b>Chair@1234</b><br>
-        Professor: <b>professor@ccsjdm.edu.ph</b> / <b>Prof@1234</b><br>
-        All demo professors: <b>Prof@1234</b>
-    </p>
-        <p>Change these passwords after signing in.</p>
+            Administrator: <b>EMP-0002</b><br>
+            Dean (SAS): <b>EMP-0003</b><br>
+            Program Chair (BSIT): <b>EMP-0004</b><br>
+            Professor: <b>EMP-0005</b><br>
+            All demo professors: <b>EMP-0005</b> to <b>EMP-0012</b>
+        </p>
+        <p>Passwords are not displayed here. Use the credentials issued by the administrator, then change the temporary password at first sign-in.</p>
     <p><a href="../index.php">Go to sign in</a></p>
 <?php else: ?>
     <h1>Database setup</h1>

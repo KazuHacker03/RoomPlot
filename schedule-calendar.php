@@ -146,6 +146,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>
@@ -300,11 +301,13 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                                 [$bg, $fg] = $progColors[$s['program']] ?? $defaultColor;
                             ?>
                                 <div class="block <?= htmlspecialchars($s['status']) ?>"
+                                     title="Status: <?= htmlspecialchars(schedule_status_label($s['status'])) ?>"
                                      style="top: <?= $top ?>px; height: <?= $height ?>px; background: <?= $bg ?>; color: <?= $fg ?>;">
                                     <b><?= htmlspecialchars($s['course']) ?></b>
                                     <small><?= htmlspecialchars(trim($s['program'] . ' ' . $s['year_level'] . $s['section'])) ?></small>
                                     <small><?= fmtTime($s['start_time']) ?> – <?= fmtTime($s['end_time']) ?></small>
                                     <small><?= htmlspecialchars($s['professor']) ?></small>
+                                    <small class="status-note"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></small>
                                 </div>
                             <?php endforeach; ?>
                         </div>
@@ -330,10 +333,13 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                     <?php foreach ($items as $s):
                         [$bg, $fg] = $progColors[$s['program']] ?? $defaultColor;
                     ?>
-                        <div class="week-item <?= htmlspecialchars($s['status']) ?>" style="background:<?= $bg ?>; color:<?= $fg ?>;">
+                        <div class="week-item <?= htmlspecialchars($s['status']) ?>"
+                             title="Status: <?= htmlspecialchars(schedule_status_label($s['status'])) ?>"
+                             style="background:<?= $bg ?>; color:<?= $fg ?>;">
                             <b><?= htmlspecialchars($s['course']) ?></b>
                             <?= fmtTime($s['start_time']) ?> – <?= fmtTime($s['end_time']) ?><br>
                             Room <?= htmlspecialchars($s['room_no']) ?> · <?= htmlspecialchars(trim($s['program'] . ' ' . $s['year_level'] . $s['section'])) ?>
+                            <small class="status-note"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></small>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -395,7 +401,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                             <td><?= htmlspecialchars(trim($s['program'] . ' ' . $s['year_level'] . $s['section'])) ?></td>
                             <td><?= htmlspecialchars($s['course']) ?></td>
                             <td><?= htmlspecialchars($s['professor']) ?></td>
-                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(ucfirst($s['status'])) ?></span></td>
+                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></span></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

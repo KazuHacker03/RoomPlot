@@ -36,6 +36,8 @@
         if (event.key === 'Escape') setMenu(false);
     });
 
+    // Theme toggling lives inline in includes/sidebar.php so it works without cached JS.
+
     // ---------- Horizontally scrollable tables ----------
     document.querySelectorAll('main table').forEach(function (table) {
         if (table.parentElement.classList.contains('table-scroll')) return;

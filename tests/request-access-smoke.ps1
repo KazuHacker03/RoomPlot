@@ -12,6 +12,11 @@ function Query([string]$sql) {
     & $script:mysql -N -B -u root -e "USE roomplot; $sql" 2>$null
 }
 
+function Text($value) {
+    if ($null -eq $value) { return '' }
+    return ([string]$value).Trim()
+}
+
 $index = Get-Content (Join-Path $root 'index.php') -Raw
 $request = Get-Content (Join-Path $root 'requestaccess.php') -Raw
 $auth = Get-Content (Join-Path $root 'includes\auth.php') -Raw
@@ -29,12 +34,19 @@ Assert (($request -match 'data-role-panel="school"') -and ($request -match 'data
 Assert (($profPage -match 'subject-card') -and ($adminCss -match 'subject-card')) 'Subject assignments are not rendered as designed cards.'
 Assert (($adminPage -match "programs WHERE code = \?") -or ($adminPage -match 'school_code')) 'Approval does not resolve the school from a selected program.'
 Assert ($adminPage -match 'School / Program') 'Access request review column does not identify both request field types.'
+Assert ($request -match '@ccsjdm\.edu\.ph') 'Request form does not restrict requests to the school email domain.'
 
 # Exercise real submissions and approvals, then remove only these uniquely named test records.
 $suffix = [guid]::NewGuid().ToString('N').Substring(0, 10)
-$deanEmail = "smoke-dean-$suffix@invalid.example"
-$profEmail = "smoke-prof-$suffix@invalid.example"
+$deanEmail = "smoke-dean-$suffix@ccsjdm.edu.ph"
+$profEmail = "smoke-prof-$suffix@ccsjdm.edu.ph"
+$originalAdminFlag = Text (Query "SELECT must_change_password FROM users WHERE employee_id = 'EMP-0002'")
 try {
+    Query "UPDATE users SET must_change_password = 0 WHERE employee_id = 'EMP-0002'" | Out-Null
+
+    $outside = Invoke-WebRequest -Uri "$base/requestaccess.php" -Method Post -Body @{ full_name = 'Smoke Outside'; email = "outside-$suffix@example.com"; role = 'Professor'; program = 'BSIT' } -UseBasicParsing
+    Assert ($outside.Content -match 'ccsjdm\.edu\.ph') 'A non-school email domain was not rejected.'
+
     foreach ($submission in @(
         @{ Email = $deanEmail; Role = 'Dean'; Field = 'school'; Value = 'SBAA' },
         @{ Email = $profEmail; Role = 'Professor'; Field = 'program'; Value = 'BSCrim' }
@@ -45,13 +57,13 @@ try {
         Assert ($response.Content -match 'Request submitted!') "$($submission.Role) request did not submit."
     }
 
-    $wrongDean = Invoke-WebRequest -Uri "$base/requestaccess.php" -Method Post -Body @{ full_name = 'Smoke Wrong Dean'; email = "wrong-dean-$suffix@invalid.example"; role = 'Dean'; program = 'BSIT' } -UseBasicParsing
+    $wrongDean = Invoke-WebRequest -Uri "$base/requestaccess.php" -Method Post -Body @{ full_name = 'Smoke Wrong Dean'; email = "wrong-dean-$suffix@ccsjdm.edu.ph"; role = 'Dean'; program = 'BSIT' } -UseBasicParsing
     Assert ($wrongDean.Content -match 'Please select your school\.') 'Dean request accepted a program instead of a school.'
-    $wrongProfessor = Invoke-WebRequest -Uri "$base/requestaccess.php" -Method Post -Body @{ full_name = 'Smoke Wrong Professor'; email = "wrong-prof-$suffix@invalid.example"; role = 'Professor'; school = 'SAS' } -UseBasicParsing
+    $wrongProfessor = Invoke-WebRequest -Uri "$base/requestaccess.php" -Method Post -Body @{ full_name = 'Smoke Wrong Professor'; email = "wrong-prof-$suffix@ccsjdm.edu.ph"; role = 'Professor'; school = 'SAS' } -UseBasicParsing
     Assert ($wrongProfessor.Content -match 'Please select your program\.') 'Professor request accepted a school instead of a program.'
 
     $adminSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    Invoke-WebRequest -Uri "$base/index.php" -Method Post -Body @{ email = 'admin@ccsjdm.edu.ph'; password = 'Admin@123' } -WebSession $adminSession -UseBasicParsing -MaximumRedirection 5 | Out-Null
+    Invoke-WebRequest -Uri "$base/index.php" -Method Post -Body @{ employee_id = 'EMP-0002'; password = 'Admin@123' } -WebSession $adminSession -UseBasicParsing -MaximumRedirection 5 | Out-Null
     $approval = Invoke-WebRequest -Uri "$base/approval.php" -WebSession $adminSession -UseBasicParsing
     $csrf = [regex]::Match($approval.Content, 'name="csrf" value="([^"]+)"').Groups[1].Value
     Assert ($csrf -ne '') 'Could not retrieve approval CSRF token.'
@@ -60,16 +72,20 @@ try {
         @{ Email = $deanEmail; ExpectedSchool = 'SBAA' },
         @{ Email = $profEmail; ExpectedSchool = 'SCJPAG' }
     )) {
-        $requestId = (Query "SELECT id FROM access_requests WHERE email = '$($submission.Email)' LIMIT 1").Trim()
+        $requestId = Text (Query "SELECT id FROM access_requests WHERE email = '$($submission.Email)' LIMIT 1")
         if ($requestId) {
-            Invoke-WebRequest -Uri "$base/approval.php" -Method Post -Body @{ csrf = $csrf; id = $requestId; action = 'approve' } -WebSession $adminSession -UseBasicParsing -MaximumRedirection 5 | Out-Null
-            $school = (Query "SELECT COALESCE(school_code,'NULL') FROM users WHERE email = '$($submission.Email)' LIMIT 1").Trim()
+            $approve = Invoke-WebRequest -Uri "$base/approval.php" -Method Post -Body @{ csrf = $csrf; id = $requestId; action = 'approve' } -WebSession $adminSession -UseBasicParsing -MaximumRedirection 5
+            $school = Text (Query "SELECT COALESCE(school_code,'NULL') FROM users WHERE email = '$($submission.Email)' LIMIT 1")
+            $employee = Text (Query "SELECT COALESCE(employee_id,'') FROM users WHERE email = '$($submission.Email)' LIMIT 1")
             Assert ($school -eq $submission.ExpectedSchool) "$($submission.Email) received school '$school', expected '$($submission.ExpectedSchool)'."
+            Assert ($employee -match '^EMP-\d{4,}$') "$($submission.Email) did not receive an Employee ID."
+            Assert ($approve.Content -match 'Employee ID') 'Approval result does not show the issued Employee ID.'
         } else {
             Assert $false "No access request created for $($submission.Email)."
         }
     }
 } finally {
+    Query "UPDATE users SET must_change_password = $originalAdminFlag WHERE employee_id = 'EMP-0002'" | Out-Null
     & $mysql -u root -e "USE roomplot; DELETE FROM users WHERE email IN ('$deanEmail','$profEmail'); DELETE FROM access_requests WHERE email IN ('$deanEmail','$profEmail');" 2>$null
 }
 

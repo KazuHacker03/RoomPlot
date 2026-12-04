@@ -1,11 +1,9 @@
 <?php
 session_start();
 require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
-if (!isset($_SESSION['user']) || ($_SESSION['role'] ?? '') !== 'Administrator') {
-    header('Location: index.php');
-    exit;
-}
+require_admin($pdo);
 
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -32,10 +30,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$req) {
             flash('Request not found or already processed.', 'error');
         } elseif ($action === 'approve') {
-            $u = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+            $u = $pdo->prepare('SELECT employee_id FROM users WHERE email = ?');
             $u->execute([$req['email']]);
+            $account = $u->fetch();
 
-            if ($u->fetch()) {
+            if ($account) {
                 $tmp = bin2hex(random_bytes(4));
 
                 $pdo->beginTransaction();
@@ -45,13 +44,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$id]);
                 $pdo->commit();
 
-                flash('Password reset for ' . $req['email'] . '.', 'success', $tmp);
+                audit_log($pdo, 'password_reset', 'Temporary password issued', $req['email']);
+                flash('Password reset for ' . $req['email'] . '. Employee ID: ' . $account['employee_id'] . '.', 'success', $tmp);
             } else {
                 flash('No account found for this email.', 'error');
             }
         } elseif ($action === 'reject') {
             $pdo->prepare("UPDATE password_reset_requests SET status = 'rejected' WHERE id = ?")
                 ->execute([$id]);
+            audit_log($pdo, 'password_reset_rejected', 'Reset request rejected', $req['email']);
             flash('Reset request rejected.', 'success');
         }
     }
@@ -91,12 +92,13 @@ $resets = $pdo->query(
     <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Forgot Password Requests – Class Scheduler</title>
+    <title>Password Resets – Class Scheduler</title>
     
 <link rel="stylesheet" href="style/passwordresets.css">
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>
@@ -108,7 +110,7 @@ $resets = $pdo->query(
 
     <div class="head">
         <div class="eyebrow">Account security</div>
-        <h1>Forgot Password Requests</h1>
+        <h1>Password Resets</h1>
         <p>Users who requested a password reset. Approve to generate a temporary password.</p>
     </div>
 

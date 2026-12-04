@@ -82,6 +82,7 @@
         }
         .pill.occupied  { background: #fdf2f8; color: #9d174d; }
         .pill.available { background: #ecfdf5; color: #047857; }
+        .pill.maintenance { background: #fff7ed; color: #9a3412; }
 
         .card h3 { font-size: 18px; font-weight: 700; margin-bottom: 2px; }
         .card .meta-line { font-size: 10px; color: #9ca3af; margin-bottom: 12px; }

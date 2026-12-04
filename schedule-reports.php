@@ -104,7 +104,7 @@ if (($_GET['export'] ?? '') === 'csv') {
             $r['program'],
             $r['year_level'] . $r['section'],
             $r['professor'],
-            ucfirst($r['status']),
+            schedule_status_label($r['status']),
         ]);
     }
     fclose($out);
@@ -119,8 +119,7 @@ $scopeParts = [
 ];
 $dayLabel = $effDay ? $dayNames[$effDay] : 'All days';
 $periodLabel = $period === 'week' ? 'Week' : 'Day';
-$statusLabel = ['pending' => 'Pending', 'submitted' => 'Submitted'][$fStatus] ?? 'All statuses';
-$statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
+$statusLabel = $fStatus !== '' ? schedule_status_label($fStatus) : 'All statuses';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -134,6 +133,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body class="<?= $isPrint ? 'print-mode' : '' ?>">
@@ -222,7 +222,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
             <select name="status" data-autosubmit>
                 <option value="">All statuses</option>
                 <option value="pending" <?= $fStatus === 'pending' ? 'selected' : '' ?>>Pending</option>
-                <option value="submitted" <?= $fStatus === 'submitted' ? 'selected' : '' ?>>Submitted</option>
+                <option value="submitted" <?= $fStatus === 'submitted' ? 'selected' : '' ?>>Pending Approval</option>
             </select>
         </div>
         <input type="hidden" name="group" value="<?= $groupBy ?>">
@@ -317,7 +317,7 @@ $statusLabels = ['pending' => 'Pending', 'submitted' => 'Submitted'];
                                     <td><?= htmlspecialchars($r['professor']) ?></td>
                                     <td>
                                         <span class="tag <?= htmlspecialchars($r['status']) ?>">
-                                            <?= htmlspecialchars($statusLabels[$r['status']] ?? ucfirst($r['status'])) ?>
+                                            <?= htmlspecialchars(schedule_status_label($r['status'])) ?>
                                         </span>
                                     </td>
                                 </tr>

@@ -53,6 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $st->execute([$to, $prog, $yr, $sec, $from]);
 
             if ($st->rowCount() > 0) {
+                audit_log($pdo, 'schedule_' . $act, 'Status changed to ' . $to, $prog . ' ' . $yr . $sec);
                 sa_flash($okMsg, 'success');
             } else {
                 sa_flash('Nothing changed. It may already have been processed.', 'error');
@@ -132,6 +133,7 @@ foreach ($rows as $r) {
 <link rel="stylesheet" href="style/sidebar.css">
 <link rel="stylesheet" href="style/navbar.css">
 <link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
 </head>
 <body>

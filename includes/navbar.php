@@ -24,7 +24,10 @@ $nbName     = $sbName ?? ($sbMe['full_name'] ?? ($_SESSION['user'] ?? ''));
 $nbInitials = $sbInitials ?? strtoupper(substr($nbName, 0, 1));
 ?>
 <header class="navbar no-print">
-    <div class="nav-crumb"><?= htmlspecialchars($nbSection) ?> / <span><?= htmlspecialchars($nbTitle) ?></span></div>
+    <div class="nav-left">
+        <button class="sb-toggle" id="sbToggle" aria-label="Open menu" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <div class="nav-crumb"><?= htmlspecialchars($nbSection) ?> / <span><?= htmlspecialchars($nbTitle) ?></span></div>
+    </div>
     <div class="nav-right">
         <span class="nav-semester">
             <span class="nav-semester-long">● First Semester, AY 2025–2026</span>
