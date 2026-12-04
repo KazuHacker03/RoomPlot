@@ -1,7 +1,7 @@
 <?php
 session_start();
-require 'db.php';
-require 'auth.php';
+require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
 require_editor($pdo);
 
@@ -9,14 +9,14 @@ if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
 }
 
-$programs = ['BSEMC', 'BSIT', 'BSCS', 'BSBA', 'BSED', 'BSEE'];
+$programs = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
 $years    = ['1', '2', '3', '4'];
 $sections = ['A', 'B', 'C', 'D'];
 $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
 
-const DAY_START = 420;   // 7:00 AM sa minuto
-const DAY_END   = 1200;  // 8:00 PM sa minuto
-const PX_HOUR   = 48;    // taas ng isang oras sa pixels
+const DAY_START = 420;   // 7:00 AM in minutes
+const DAY_END   = 1200;  // 8:00 PM in minutes
+const PX_HOUR   = 48;    // height of one hour in pixels
 
 $progColors = [
     'BSEMC' => ['#fce7f3', '#9d174d'],
@@ -25,6 +25,7 @@ $progColors = [
     'BSBA'  => ['#dcfce7', '#166534'],
     'BSED'  => ['#ffedd5', '#9a3412'],
     'BSEE'  => ['#ccfbf1', '#0f766e'],
+    'BSCrim'=> ['#fee2e2', '#991b1b'],
 ];
 $defaultColor = ['#f3f4f6', '#374151'];
 
@@ -71,14 +72,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 !in_array($prog, $programs, true) ||
                 !in_array($year, $years, true) ||
                 !in_array($sec, $sections, true)) {
-                $err = 'Kumpletuhin ang lahat ng field.';
+                $err = 'Complete all fields.';
             } else {
                 $s = toMin($start);
                 $e = toMin($end);
                 if ($e <= $s) {
-                    $err = 'Dapat mas malaki ang end time kaysa start time.';
+                    $err = 'End time must be later than start time.';
                 } elseif ($s < DAY_START || $e > DAY_END) {
-                    $err = 'Dapat nasa pagitan ng 7:00 AM at 8:00 PM ang oras.';
+                    $err = 'Time must be between 7:00 AM and 8:00 PM.';
                 }
             }
 
@@ -86,27 +87,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $startT = $start . ':00';
                 $endT   = $end . ':00';
 
-                // May ibang klase ba sa parehong kuwarto at oras?
+                // Is another class using the same room at this time?
                 $c1 = $pdo->prepare('SELECT COUNT(*) FROM room_schedules
                                      WHERE room_id = ? AND day_num = ? AND start_time < ? AND end_time > ?');
                 $c1->execute([$roomId, $day, $endT, $startT]);
 
-                // May ibang klase ba para sa parehong section sa oras na ito?
+                // Is the same section already in another class at this time?
                 $c2 = $pdo->prepare('SELECT COUNT(*) FROM room_schedules
                                      WHERE program = ? AND year_level = ? AND section = ?
                                        AND day_num = ? AND start_time < ? AND end_time > ?');
                 $c2->execute([$prog, $year, $sec, $day, $endT, $startT]);
 
+                // Is the same professor already teaching in another room at this time?
+                $c3 = $pdo->prepare('SELECT COUNT(*) FROM room_schedules
+                                     WHERE professor = ? AND day_num = ?
+                                       AND start_time < ? AND end_time > ?');
+                $c3->execute([$prof, $day, $endT, $startT]);
+
                 if ($c1->fetchColumn() > 0) {
-                    $err = 'May klase na sa kuwartong ito sa oras na iyon.';
+                    $err = 'This room already has a class at that time.';
                 } elseif ($c2->fetchColumn() > 0) {
-                    $err = 'May klase na ang section na ito sa oras na iyon.';
+                    $err = 'This section already has a class at that time.';
+                } elseif ($c3->fetchColumn() > 0) {
+                    $err = 'This professor already has a class at that time.';
                 } else {
                     $pdo->prepare('INSERT INTO room_schedules
                         (room_id, day_num, start_time, end_time, course, section, professor, program, year_level, status)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                         ->execute([$roomId, $day, $startT, $endT, $course, $sec, $prof, $prog, $year, 'pending']);
-                    flash('Naidagdag ang klase. Pindutin ang "Submit section timetable" kapag tapos na.', 'success');
+                    audit_log($pdo, 'class_created', "$prog $year$sec · $course · $start-$end · $prof", 'Room ID ' . $roomId);
+                    flash('Class added. Click "Submit section timetable" when done.', 'success');
                 }
             }
 
@@ -119,13 +129,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("UPDATE room_schedules SET status = 'submitted'
                            WHERE program = ? AND year_level = ? AND section = ? AND status = 'pending'")
                 ->execute([$_POST['sp'] ?? '', $_POST['sy'] ?? '', $_POST['ss'] ?? '']);
-            flash('Naisumite na ang timetable ng section.', 'success');
+            audit_log($pdo, 'schedule_submitted', 'Section timetable submitted', ($_POST['sp'] ?? '') . ' ' . ($_POST['sy'] ?? '') . ($_POST['ss'] ?? ''));
+            flash('Section timetable submitted.', 'success');
         }
 
         if ($act === 'delete') {
             $pdo->prepare("DELETE FROM room_schedules WHERE id = ? AND status = 'pending'")
                 ->execute([(int)($_POST['id'] ?? 0)]);
-            flash('Nabura ang klase.', 'success');
+            audit_log($pdo, 'class_deleted', 'Pending class deleted', 'Class ID ' . (int)($_POST['id'] ?? 0));
+            flash('Class deleted.', 'success');
         }
     }
 
@@ -161,8 +173,10 @@ $ss = in_array($_GET['ss'] ?? '', $sections, true) ? $_GET['ss'] : 'A';
 $floors   = $pdo->query('SELECT DISTINCT floor FROM rooms ORDER BY floor')->fetchAll(PDO::FETCH_COLUMN);
 $types    = $pdo->query('SELECT DISTINCT type FROM rooms ORDER BY type')->fetchAll(PDO::FETCH_COLUMN);
 $allRooms = $pdo->query('SELECT id, room_no FROM rooms ORDER BY room_no')->fetchAll();
+$profList = $pdo->query('SELECT name FROM professors ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
+$subjectList = $pdo->query('SELECT code FROM subjects ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
 
-// ---------- Rooms para sa grid ----------
+// ---------- Rooms for the grid ----------
 $where = []; $params = [];
 if ($fFloor !== '') { $where[] = 'floor = ?'; $params[] = (int)$fFloor; }
 if ($fType !== '')  { $where[] = 'type = ?';  $params[] = $fType; }
@@ -175,7 +189,7 @@ foreach ($rooms as $i => $r) {
     $roomIdx[$r['id']] = $i;
 }
 
-// ---------- Klase ngayong araw ----------
+// ---------- Classes today ----------
 $st = $pdo->prepare('SELECT s.*, r.room_no FROM room_schedules s
                      JOIN rooms r ON r.id = s.room_id
                      WHERE s.day_num = ? ORDER BY s.start_time');
@@ -184,7 +198,7 @@ $daySch = array_values(array_filter($st->fetchAll(), function ($s) use ($roomIdx
     return isset($roomIdx[$s['room_id']]) && ($fProg === '' || $s['program'] === $fProg);
 }));
 
-// ---------- Timetable ng section ----------
+// ---------- Section timetable ----------
 $st = $pdo->prepare('SELECT s.*, r.room_no FROM room_schedules s
                      JOIN rooms r ON r.id = s.room_id
                      WHERE s.program = ? AND s.year_level = ? AND s.section = ?
@@ -195,158 +209,32 @@ $secPending = count(array_filter($secList, fn($s) => $s['status'] === 'pending')
 
 $gridHeight = (DAY_END - DAY_START) / 60 * PX_HOUR;
 
-// Query string para sa mga form
+// Query string for the forms
 $plotQs = http_build_query(['floor' => $fFloor, 'type' => $fType, 'prog' => $fProg, 'date' => $dateStr]);
 $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Room Plotting – Class Scheduler</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+<link rel="stylesheet" href="style/room-plotting.css">
+<link rel="stylesheet" href="style/sidebar.css">
+<link rel="stylesheet" href="style/navbar.css">
+<link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
-        body {
-            font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #f7f7f9; color: #111827;
-            display: flex; min-height: 100vh;
-        }
-
-        .main { margin-left: 220px; flex: 1; padding: 22px 30px; min-width: 0; }
-
-        .topbar {
-            display: flex; justify-content: space-between; align-items: center;
-            font-size: 11px; color: #6b7280; margin-bottom: 26px;
-        }
-        .topbar .crumb span { color: #111827; font-weight: 600; }
-        .topbar .semester { color: #9d174d; }
-
-        .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 20px; }
-        .eyebrow { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: #9ca3af; margin-bottom: 6px; }
-        .head h1 { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
-        .head p  { font-size: 12px; color: #6b7280; }
-        .btn-create {
-            background: linear-gradient(90deg, #701A46 0%, #500724 100%); color: #fff;
-            border: none; border-radius: 8px; padding: 10px 16px;
-            font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap;
-        }
-
-        .alert { border-radius: 8px; padding: 11px 14px; font-size: 12px; margin-bottom: 16px; }
-        .alert-success { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-        .alert-error   { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-
-        .card {
-            background: #fff; border: 1px solid #ececf1; border-radius: 12px;
-            padding: 18px; margin-bottom: 16px;
-        }
-        .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
-        .card-title { font-size: 14px; font-weight: 700; }
-        .card-sub   { font-size: 11px; color: #9ca3af; margin-top: 2px; }
-        .pill-count {
-            font-size: 10px; background: #fdf2f8; color: #9d174d;
-            padding: 3px 9px; border-radius: 99px; font-weight: 600; white-space: nowrap;
-        }
-
-        .btn {
-            border-radius: 8px; padding: 8px 14px; font-size: 11px; font-weight: 600;
-            cursor: pointer; font-family: inherit; text-decoration: none; display: inline-block;
-        }
-        .btn-primary { background: linear-gradient(90deg, #701A46 0%, #500724 100%); color: #fff; border: none; }
-        .btn-primary:disabled { opacity: .4; cursor: not-allowed; }
-        .btn-ghost { background: #fff; color: #374151; border: 1px solid #e5e7eb; }
-        .btn-danger { background: #fff; color: #b91c1c; border: 1px solid #fecaca; padding: 5px 10px; font-size: 10px; }
-
-        select, input[type=text], input[type=time], input[type=date] {
-            border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px;
-            font-size: 11px; font-family: inherit; color: #111827; background: #fff; min-width: 110px;
-        }
-
-        .row-filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-        .row-filters label { font-size: 10px; color: #6b7280; display: block; margin-bottom: 4px; }
-
-        .add-grid {
-            display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-            gap: 10px; margin: 14px 0; padding: 14px; background: #fafafb;
-            border: 1px dashed #e5e7eb; border-radius: 10px; align-items: end;
-        }
-        .add-grid label { font-size: 10px; color: #6b7280; display: block; margin-bottom: 4px; }
-        .add-grid select, .add-grid input { width: 100%; }
-
-        table { width: 100%; border-collapse: collapse; font-size: 11px; }
-        th {
-            text-align: left; font-size: 9px; text-transform: uppercase; letter-spacing: .08em;
-            color: #9ca3af; font-weight: 600; padding: 10px 12px; border-bottom: 1px solid #ececf1;
-        }
-        td { padding: 10px 12px; border-bottom: 1px solid #f3f3f6; color: #374151; }
-        .empty { text-align: center; padding: 26px; color: #9ca3af; font-size: 12px; }
-
-        .tag { font-size: 9px; font-weight: 600; padding: 3px 8px; border-radius: 99px; }
-        .tag.pending   { background: #fef3c7; color: #92400e; }
-        .tag.submitted { background: #ecfdf5; color: #047857; }
-
-        /* ---------- Plot ---------- */
-        .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
-        .tabs {
-            display: inline-flex; background: #fdf2f8; border: 1px solid #fbcfe8;
-            border-radius: 9px; padding: 3px; gap: 2px;
-        }
-        .tabs a {
-            padding: 6px 14px; border-radius: 7px; font-size: 11px; color: #9d174d;
-            text-decoration: none; font-weight: 500;
-        }
-        .tabs a.active { background: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-
-        .plot-wrap { overflow-x: auto; border: 1px solid #ececf1; border-radius: 10px; background: #fff; }
-        .plot-head, .plot-body { display: flex; min-width: max-content; }
-        .plot-head { border-bottom: 1px solid #ececf1; background: #fafafb; }
-        .corner, .time-col { flex: 0 0 64px; }
-        .room-head {
-            flex: 0 0 140px; padding: 10px; border-left: 1px solid #ececf1;
-            font-size: 11px; font-weight: 700;
-        }
-        .room-head small { display: block; font-size: 9px; color: #9ca3af; font-weight: 400; margin-top: 2px; }
-
-        .time-col { position: relative; height: <?= $gridHeight ?>px; border-right: 1px solid #ececf1; }
-        .time-col span {
-            position: absolute; right: 8px; transform: translateY(-50%);
-            font-size: 9px; color: #9ca3af;
-        }
-
-        .room-col {
-            flex: 0 0 140px; position: relative; height: <?= $gridHeight ?>px;
-            border-left: 1px solid #ececf1;
-            background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, #f3f3f6 47px, #f3f3f6 48px);
-        }
-
-        .block {
-            position: absolute; left: 4px; right: 4px; border-radius: 7px;
-            padding: 6px 8px; font-size: 10px; line-height: 1.35; overflow: hidden;
-            border: 1px solid transparent;
-        }
-        .block.pending { opacity: .7; border: 1px dashed currentColor; }
-        .block b { display: block; font-size: 11px; }
-        .block small { display: block; color: inherit; opacity: .85; }
-
-        .footer { display: flex; justify-content: space-between; margin-top: 16px; font-size: 10px; color: #9ca3af; }
-
-        @media (max-width: 900px) {
-            .main { margin-left: 0; padding: 16px; }
-        }
-    </style>
 </head>
 <body>
 
-<?php include __DIR__ . '/sidebar.php'; ?>
+<?php include __DIR__ . '/includes/sidebar.php'; ?>
 
 <main class="main">
 
-    <div class="topbar">
-        <div class="crumb">Workspace / <span>Room Plotting</span></div>
-        <div class="semester">● First Semester, AY 2025–2026</div>
-    </div>
+    <?php include __DIR__ . '/includes/navbar.php'; ?>
 
     <div class="head">
         <div>
@@ -366,7 +254,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
         <div class="card-head">
             <div>
                 <div class="card-title">Section timetable submissions</div>
-                <div class="card-sub">Pumili ng program, year, at section, tapos magdagdag ng klase.</div>
+                <div class="card-sub">Select a program, year, and section, then add a class.</div>
             </div>
             <div style="display:flex; gap:10px; align-items:center;">
                 <span class="pill-count"><?= count($secList) ?> saved · <?= $secPending ?> pending</span>
@@ -377,7 +265,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                     <input type="hidden" name="sy" value="<?= htmlspecialchars($sy) ?>">
                     <input type="hidden" name="ss" value="<?= htmlspecialchars($ss) ?>">
                     <button type="submit" class="btn btn-primary" <?= $secPending === 0 ? 'disabled' : '' ?>
-                            onclick="return confirm('Isumite ang timetable ng section na ito?');">
+                            data-confirm="Submit this section's timetable?">
                         Submit section timetable
                     </button>
                 </form>
@@ -393,7 +281,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
 
             <div>
                 <label>Program</label>
-                <select name="sp" onchange="this.form.submit()">
+                <select name="sp" data-autosubmit>
                     <?php foreach ($programs as $p): ?>
                         <option value="<?= $p ?>" <?= $p === $sp ? 'selected' : '' ?>><?= $p ?></option>
                     <?php endforeach; ?>
@@ -401,7 +289,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
             </div>
             <div>
                 <label>Year</label>
-                <select name="sy" onchange="this.form.submit()">
+                <select name="sy" data-autosubmit>
                     <?php foreach ($years as $y): ?>
                         <option value="<?= $y ?>" <?= $y === $sy ? 'selected' : '' ?>><?= $y ?></option>
                     <?php endforeach; ?>
@@ -409,7 +297,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
             </div>
             <div>
                 <label>Section</label>
-                <select name="ss" onchange="this.form.submit()">
+                <select name="ss" data-autosubmit>
                     <?php foreach ($sections as $s): ?>
                         <option value="<?= $s ?>" <?= $s === $ss ? 'selected' : '' ?>><?= $s ?></option>
                     <?php endforeach; ?>
@@ -422,6 +310,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
             <input type="hidden" name="action" value="add">
             <input type="hidden" name="year_level" value="<?= htmlspecialchars($sy) ?>">
             <input type="hidden" name="section" value="<?= htmlspecialchars($ss) ?>">
+            <input type="hidden" name="program" value="<?= htmlspecialchars($sp) ?>">
 
             <div>
                 <label>Room</label>
@@ -450,19 +339,23 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
             </div>
             <div>
                 <label>Course</label>
-                <input type="text" name="course" placeholder="e.g. CS101" required>
+                <input type="text" name="course" list="subjectList" autocomplete="off"
+                       placeholder="Search a subject" required>
+                <datalist id="subjectList">
+                    <?php foreach ($subjectList as $sc): ?>
+                        <option value="<?= htmlspecialchars($sc) ?>">
+                    <?php endforeach; ?>
+                </datalist>
             </div>
             <div>
                 <label>Professor</label>
-                <input type="text" name="professor" placeholder="e.g. Dr. Reyes" required>
-            </div>
-            <div>
-                <label>Program</label>
-                <select name="program" required>
-                    <?php foreach ($programs as $p): ?>
-                        <option value="<?= $p ?>" <?= $p === $sp ? 'selected' : '' ?>><?= $p ?></option>
+                <input type="text" name="professor" list="profList" autocomplete="off"
+                       placeholder="Search a professor" required>
+                <datalist id="profList">
+                    <?php foreach ($profList as $pn): ?>
+                        <option value="<?= htmlspecialchars($pn) ?>">
                     <?php endforeach; ?>
-                </select>
+                </datalist>
             </div>
             <div>
                 <button type="submit" class="btn btn-primary" style="width:100%;">+ Add class</button>
@@ -470,7 +363,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
         </form>
 
         <?php if (empty($secList)): ?>
-            <div class="empty">Walang klase para sa <?= htmlspecialchars("$sp $sy$ss") ?>.</div>
+            <div class="empty">No classes for <?= htmlspecialchars("$sp $sy$ss") ?>.</div>
         <?php else: ?>
             <table>
                 <thead>
@@ -492,10 +385,10 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                             <td>Room <?= htmlspecialchars($s['room_no']) ?></td>
                             <td><?= htmlspecialchars($s['course']) ?></td>
                             <td><?= htmlspecialchars($s['professor']) ?></td>
-                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(ucfirst($s['status'])) ?></span></td>
+                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></span></td>
                             <td style="text-align:right;">
                                 <?php if ($s['status'] === 'pending'): ?>
-                                    <form method="post" action="" onsubmit="return confirm('Burahin ang klaseng ito?');" style="display:inline;">
+                                    <form method="post" action="" data-confirm="Delete this class?" style="display:inline;">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= $s['id'] ?>">
@@ -519,7 +412,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
 
         <div>
             <label>Floor</label>
-            <select name="floor" onchange="this.form.submit()">
+            <select name="floor" data-autosubmit>
                 <option value="">All floors</option>
                 <?php foreach ($floors as $f): ?>
                     <option value="<?= $f ?>" <?= (string)$f === (string)$fFloor ? 'selected' : '' ?>>Floor <?= $f ?></option>
@@ -528,7 +421,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
         </div>
         <div>
             <label>Room type</label>
-            <select name="type" onchange="this.form.submit()">
+            <select name="type" data-autosubmit>
                 <option value="">All types</option>
                 <?php foreach ($types as $t): ?>
                     <option value="<?= htmlspecialchars($t) ?>" <?= $t === $fType ? 'selected' : '' ?>><?= htmlspecialchars($t) ?></option>
@@ -537,7 +430,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
         </div>
         <div>
             <label>Program</label>
-            <select name="prog" onchange="this.form.submit()">
+            <select name="prog" data-autosubmit>
                 <option value="">All programs</option>
                 <?php foreach ($programs as $p): ?>
                     <option value="<?= $p ?>" <?= $p === $fProg ? 'selected' : '' ?>><?= $p ?></option>
@@ -558,7 +451,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
         <div class="toolbar">
             <div>
                 <div class="card-title"><?= $dt->format('l, F j, Y') ?></div>
-                <div class="card-sub"><?= count($daySch) ?> klase ngayong araw</div>
+                <div class="card-sub"><?= count($daySch) ?> classes today</div>
             </div>
             <div class="tabs">
                 <a href="?<?= $plotQs ?>&<?= $secQs ?>&view=day" class="<?= $view === 'day' ? 'active' : '' ?>">Day</a>
@@ -567,10 +460,10 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
         </div>
 
         <?php if (empty($rooms)): ?>
-            <div class="empty">Walang kuwarto na tumutugma sa filter.</div>
+            <div class="empty">No rooms match the filter.</div>
 
         <?php elseif ($view === 'day'): ?>
-            <div class="plot-wrap">
+            <div class="plot-wrap" style="--grid-height: <?= $gridHeight ?>px;">
                 <div class="plot-head">
                     <div class="corner"></div>
                     <?php foreach ($rooms as $r): ?>
@@ -589,7 +482,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                     </div>
 
                     <?php
-                    // Ilagay ang bawat klase sa column ng kuwarto nito
+                    // Put each class in its room's column
                     $colBlocks = array_fill(0, count($rooms), []);
                     foreach ($daySch as $s) {
                         $colBlocks[$roomIdx[$s['room_id']]][] = $s;
@@ -632,7 +525,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                 </thead>
                 <tbody>
                     <?php if (empty($daySch)): ?>
-                        <tr><td colspan="6" class="empty">Walang klase ngayong araw.</td></tr>
+                        <tr><td colspan="6" class="empty">No classes today.</td></tr>
                     <?php endif; ?>
                     <?php foreach ($daySch as $s): ?>
                         <tr>
@@ -641,7 +534,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                             <td><?= htmlspecialchars(trim($s['program'] . ' ' . $s['year_level'] . $s['section'])) ?></td>
                             <td><?= htmlspecialchars($s['course']) ?></td>
                             <td><?= htmlspecialchars($s['professor']) ?></td>
-                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(ucfirst($s['status'])) ?></span></td>
+                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></span></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
@@ -656,5 +549,6 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
 
 </main>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 <?php
 session_start();
-require 'db.php';
-require 'auth.php';
+require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
 require_admin($pdo);
 
@@ -36,13 +36,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // [from status, to status, message]
         $rules = [
-            'approve' => ['submitted', 'approved', 'Naaprubahan ang section.'],
-            'reject'  => ['submitted', 'rejected', 'Na-reject ang section.'],
-            'reopen'  => ['rejected',  'pending',  'Binuksan ulit ang section para ma-edit ng editor.'],
+            'approve' => ['submitted', 'approved', 'Section approved.'],
+            'reject'  => ['submitted', 'rejected', 'Section rejected.'],
+            'reopen'  => ['rejected',  'pending',  'Section reopened so the editor can make changes.'],
         ];
 
         if (!isset($rules[$act]) || $prog === '' || $yr === '' || $sec === '') {
-            sa_flash('Hindi kumpleto ang request.', 'error');
+            sa_flash('Incomplete request.', 'error');
         } else {
             [$from, $to, $okMsg] = $rules[$act];
 
@@ -53,9 +53,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $st->execute([$to, $prog, $yr, $sec, $from]);
 
             if ($st->rowCount() > 0) {
+                audit_log($pdo, 'schedule_' . $act, 'Status changed to ' . $to, $prog . ' ' . $yr . $sec);
                 sa_flash($okMsg, 'success');
             } else {
-                sa_flash('Walang nabago. Baka na-process na ito.', 'error');
+                sa_flash('Nothing changed. It may already have been processed.', 'error');
             }
         }
     }
@@ -77,7 +78,7 @@ $fSec  = $_GET['sec'] ?? '';
 
 $programs = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
 
-// ---------- Counts (bilang ng section, hindi ng row) ----------
+// ---------- Counts (sections, not rows) ----------
 $counts = $pdo->query(
     "SELECT status, COUNT(DISTINCT CONCAT(program, '|', year_level, '|', section)) AS c
      FROM room_schedules GROUP BY status"
@@ -110,32 +111,44 @@ $st = $pdo->prepare(
 );
 $st->execute($params);
 $rows = $st->fetchAll();
+
+// Group the class rows into sections so one decision covers the whole timetable.
+$groups = [];
+foreach ($rows as $r) {
+    $key = $r['program'] . '|' . $r['year_level'] . '|' . $r['section'];
+    if (!isset($groups[$key])) {
+        $groups[$key] = ['first' => $r, 'items' => []];
+    }
+    $groups[$key]['items'][] = $r;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Schedule Approvals – Class Scheduler</title>
-    <link rel="stylesheet" href="admin.css">
+    <link rel="stylesheet" href="style/admin.css">
+<link rel="stylesheet" href="style/sidebar.css">
+<link rel="stylesheet" href="style/navbar.css">
+<link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
+
 </head>
 <body>
 
-<?php include __DIR__ . '/sidebar.php'; ?>
+<?php include __DIR__ . '/includes/sidebar.php'; ?>
 
 <main class="main">
 
-    <div class="topbar">
-        <div class="crumb">Workspace / <span>Schedule Approvals</span></div>
-        <div class="semester">● First Semester, AY 2025–2026</div>
-    </div>
+    <?php include __DIR__ . '/includes/navbar.php'; ?>
 
     <div class="head">
         <div>
             <div class="eyebrow">Campus room scheduling</div>
             <h1>Schedule Approvals</h1>
-            <p>Suriin at aprubahan ang mga timetable na isinumite ng section.</p>
+            <p>Review and approve the timetables submitted by each section.</p>
         </div>
     </div>
 
@@ -148,22 +161,22 @@ $rows = $st->fetchAll();
         <div class="stat">
             <div class="label">Pending approval</div>
             <div class="value"><?= $cPending ?></div>
-            <div class="sub">Naghihintay ng desisyon</div>
+            <div class="sub">Awaiting decision</div>
         </div>
         <div class="stat">
             <div class="label">Approved</div>
             <div class="value"><?= $cApproved ?></div>
-            <div class="sub">Sections na naaprubahan</div>
+            <div class="sub">Approved sections</div>
         </div>
         <div class="stat">
             <div class="label">Rejected</div>
             <div class="value"><?= $cRejected ?></div>
-            <div class="sub">Sections na na-reject</div>
+            <div class="sub">Rejected sections</div>
         </div>
         <div class="stat">
             <div class="label">Total submitted</div>
             <div class="value"><?= $cTotal ?></div>
-            <div class="sub">Lahat ng naisumiteng section</div>
+            <div class="sub">All submitted sections</div>
         </div>
     </div>
 
@@ -180,7 +193,7 @@ $rows = $st->fetchAll();
         <input type="hidden" name="tab" value="<?= $tab ?>">
         <div>
             <label>Program</label>
-            <select name="prog" onchange="this.form.submit()">
+            <select name="prog" data-autosubmit>
                 <option value="">All programs</option>
                 <?php foreach ($programs as $p): ?>
                     <option value="<?= htmlspecialchars($p) ?>" <?= $p === $fProg ? 'selected' : '' ?>><?= htmlspecialchars($p) ?></option>
@@ -189,7 +202,7 @@ $rows = $st->fetchAll();
         </div>
         <div>
             <label>Year</label>
-            <select name="year" onchange="this.form.submit()">
+            <select name="year" data-autosubmit>
                 <option value="">All years</option>
                 <?php foreach (['1', '2', '3', '4'] as $y): ?>
                     <option value="<?= $y ?>" <?= $y === $fYear ? 'selected' : '' ?>><?= $y ?></option>
@@ -198,7 +211,7 @@ $rows = $st->fetchAll();
         </div>
         <div>
             <label>Section</label>
-            <select name="sec" onchange="this.form.submit()">
+            <select name="sec" data-autosubmit>
                 <option value="">All sections</option>
                 <?php foreach (['A', 'B', 'C', 'D'] as $s): ?>
                     <option value="<?= $s ?>" <?= $s === $fSec ? 'selected' : '' ?>><?= $s ?></option>
@@ -214,39 +227,59 @@ $rows = $st->fetchAll();
                 <tr>
                     <th>Program</th>
                     <th>Year &amp; Section</th>
-                    <th>Room</th>
-                    <th>Day</th>
-                    <th>Time</th>
-                    <th>Subject</th>
-                    <th>Professor</th>
+                    <th>Classes</th>
                     <th>Status</th>
+                    <th>Schedule preview</th>
                     <th class="text-right">Actions</th>
                 </tr>
             </thead>
             <tbody>
-                <?php if (empty($rows)): ?>
-                    <tr><td colspan="9" class="empty">Walang naka-listang section sa tab na ito.</td></tr>
+                <?php if (empty($groups)): ?>
+                    <tr><td colspan="6" class="empty">No sections listed in this tab.</td></tr>
                 <?php endif; ?>
 
-                <?php foreach ($rows as $r): ?>
+                <?php foreach ($groups as $g): $r = $g['first']; ?>
                     <tr>
                         <td><strong><?= htmlspecialchars($r['program']) ?></strong></td>
                         <td><?= htmlspecialchars($r['year_level'] . $r['section']) ?></td>
-                        <td>Room <?= htmlspecialchars($r['room_no']) ?></td>
-                        <td><?= $dayNames[(int)$r['day_num']] ?? '' ?></td>
-                        <td><?= fmtTime($r['start_time']) ?> – <?= fmtTime($r['end_time']) ?></td>
-                        <td><?= htmlspecialchars($r['course']) ?></td>
-                        <td><?= htmlspecialchars($r['professor']) ?></td>
+                        <td><?= count($g['items']) ?></td>
                         <td>
                             <span class="tag <?= htmlspecialchars($r['status']) ?>">
                                 <?= htmlspecialchars($labels[$r['status']] ?? ucfirst($r['status'])) ?>
                             </span>
                         </td>
+                        <td>
+                            <details class="schedule-preview">
+                                <summary>View schedule</summary>
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Day</th>
+                                            <th>Time</th>
+                                            <th>Room</th>
+                                            <th>Subject</th>
+                                            <th>Professor</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($g['items'] as $item): ?>
+                                            <tr>
+                                                <td><?= $dayNames[(int)$item['day_num']] ?? '' ?></td>
+                                                <td><?= fmtTime($item['start_time']) ?> – <?= fmtTime($item['end_time']) ?></td>
+                                                <td>Room <?= htmlspecialchars($item['room_no']) ?></td>
+                                                <td><?= htmlspecialchars($item['course']) ?></td>
+                                                <td><?= htmlspecialchars($item['professor']) ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </details>
+                        </td>
                         <td class="text-right">
                             <div class="actions">
                                 <?php if ($r['status'] === 'submitted'): ?>
                                     <form method="post" action="schedule-approvals.php" class="inline"
-                                          onsubmit="return confirm('Reject ang buong section na ito?');">
+                                          data-confirm="Reject this entire section?">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                         <input type="hidden" name="action" value="reject">
                                         <input type="hidden" name="tab" value="<?= $tab ?>">
@@ -256,7 +289,7 @@ $rows = $st->fetchAll();
                                         <button type="submit" class="btn btn-sm btn-reject">Reject</button>
                                     </form>
                                     <form method="post" action="schedule-approvals.php" class="inline"
-                                          onsubmit="return confirm('Aprubahan ang buong section na ito?');">
+                                          data-confirm="Approve this entire section?">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                         <input type="hidden" name="action" value="approve">
                                         <input type="hidden" name="tab" value="<?= $tab ?>">
@@ -267,7 +300,7 @@ $rows = $st->fetchAll();
                                     </form>
                                 <?php elseif ($r['status'] === 'rejected'): ?>
                                     <form method="post" action="schedule-approvals.php" class="inline"
-                                          onsubmit="return confirm('Buksan ulit ang section para ma-edit?');">
+                                          data-confirm="Reopen this section for editing?">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                         <input type="hidden" name="action" value="reopen">
                                         <input type="hidden" name="tab" value="<?= $tab ?>">
@@ -294,5 +327,6 @@ $rows = $st->fetchAll();
 
 </main>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

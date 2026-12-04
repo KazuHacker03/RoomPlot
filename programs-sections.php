@@ -1,7 +1,7 @@
 <?php
 session_start();
-require 'db.php';
-require 'auth.php';
+require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
 require_admin($pdo);
 
@@ -10,6 +10,9 @@ if (empty($_SESSION['csrf'])) {
 }
 
 $years = ['1', '2', '3', '4'];
+$profNames = $pdo->query('SELECT name FROM professors ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
+$schools = $pdo->query('SELECT code, name FROM schools ORDER BY code')->fetchAll();
+$schoolCodes = array_column($schools, 'code');
 
 function pg_flash($msg, $type) {
     $_SESSION['pg_msg']  = $msg;
@@ -25,20 +28,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // ----- Program: add / edit -----
         if ($act === 'save_program') {
-            $id    = (int)($_POST['id'] ?? 0);
-            $code  = strtoupper(trim($_POST['code'] ?? ''));
-            $name  = trim($_POST['name'] ?? '');
-            $chair = trim($_POST['chair'] ?? '');
+            $id     = (int)($_POST['id'] ?? 0);
+            $code   = strtoupper(trim($_POST['code'] ?? ''));
+            $name   = trim($_POST['name'] ?? '');
+            $chair  = trim($_POST['chair'] ?? '');
+            $school = trim($_POST['school_code'] ?? '');
 
             $err = '';
             if ($code === '' || strlen($code) > 20) {
-                $err = 'Ilagay ang program code (hanggang 20 characters).';
+                $err = 'Enter the program code (up to 20 characters).';
             } elseif ($name === '') {
-                $err = 'Ilagay ang buong pangalan ng program.';
+                $err = 'Enter the full program name.';
+            } elseif (!in_array($school, $schoolCodes, true)) {
+                $err = 'Select a school.';
+            } elseif ($chair !== '' && !in_array($chair, $profNames, true)) {
+                $err = 'Select a program chair from the list.';
             } else {
                 $dup = $pdo->prepare('SELECT id FROM programs WHERE code = ? AND id <> ?');
                 $dup->execute([$code, $id]);
-                if ($dup->fetch()) $err = 'May program na may ganitong code.';
+                if ($dup->fetch()) $err = 'A program with this code already exists.';
             }
 
             if ($err !== '') {
@@ -49,18 +57,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $oldCode = $old->fetchColumn();
 
                 $pdo->beginTransaction();
-                $pdo->prepare('UPDATE programs SET code = ?, name = ?, chair = ? WHERE id = ?')
-                    ->execute([$code, $name, $chair, $id]);
+                $pdo->prepare('UPDATE programs SET code = ?, name = ?, chair = ?, school_code = ? WHERE id = ?')
+                    ->execute([$code, $name, $chair, $school, $id]);
                 if ($oldCode && $oldCode !== $code) {
                     $pdo->prepare('UPDATE sections SET program_code = ? WHERE program_code = ?')->execute([$code, $oldCode]);
                     $pdo->prepare('UPDATE room_schedules SET program = ? WHERE program = ?')->execute([$code, $oldCode]);
                 }
                 $pdo->commit();
-                pg_flash('Na-update ang program.', 'success');
+                audit_log($pdo, 'program_updated', "School: $school, Chair: $chair", $code);
+                pg_flash('Program updated.', 'success');
             } else {
-                $pdo->prepare('INSERT INTO programs (code, name, chair) VALUES (?, ?, ?)')
-                    ->execute([$code, $name, $chair]);
-                pg_flash('Naidagdag ang program.', 'success');
+                $pdo->prepare('INSERT INTO programs (code, name, chair, school_code) VALUES (?, ?, ?, ?)')
+                    ->execute([$code, $name, $chair, $school]);
+                audit_log($pdo, 'program_created', "School: $school, Chair: $chair", $code);
+                pg_flash('Program added.', 'success');
             }
         }
 
@@ -71,16 +81,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $code = $p->fetchColumn();
 
             if ($code === false) {
-                pg_flash('Hindi nahanap ang program.', 'error');
+                pg_flash('Program not found.', 'error');
             } else {
                 $c = $pdo->prepare('SELECT COUNT(*) FROM room_schedules WHERE program = ?');
                 $c->execute([$code]);
                 if ((int)$c->fetchColumn() > 0) {
-                    pg_flash("Hindi mabubura ang $code. May klase pa ito sa schedule.", 'error');
+                    pg_flash("Cannot delete $code. It still has classes in the schedule.", 'error');
                 } else {
                     $pdo->prepare('DELETE FROM sections WHERE program_code = ?')->execute([$code]);
                     $pdo->prepare('DELETE FROM programs WHERE id = ?')->execute([(int)($_POST['id'] ?? 0)]);
-                    pg_flash("Nabura ang $code.", 'success');
+                    audit_log($pdo, 'program_deleted', 'Program and sections deleted', $code);
+                    pg_flash("$code deleted.", 'success');
                 }
             }
         }
@@ -97,22 +108,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ins = $pdo->prepare('INSERT IGNORE INTO sections (program_code, year_level, section_name) VALUES (?, ?, ?)');
 
             if ((int)$chk->fetchColumn() === 0) {
-                pg_flash('Hindi tamang program.', 'error');
+                pg_flash('Invalid program.', 'error');
             } elseif ($act === 'gen_sections') {
                 foreach ($years as $y) {
                     foreach (['A', 'B', 'C', 'D'] as $letter) {
                         $ins->execute([$code, $y, $letter]);
                     }
                 }
-                pg_flash("Na-generate ang Section A–D sa lahat ng year ng $code.", 'success');
+                pg_flash("Generated Sections A–D for all year levels of $code.", 'success');
+                audit_log($pdo, 'sections_generated', 'Sections A-D for all year levels', $code);
             } elseif (!in_array($year, $years, true) || !preg_match('/^[A-Z]{1,5}$/', $sec)) {
-                pg_flash('Pumili ng year at maglagay ng section (letters lang).', 'error');
+                pg_flash('Select a year level and enter a section (letters only).', 'error');
             } else {
                 $ins->execute([$code, $year, $sec]);
                 if ($ins->rowCount() > 0) {
-                    pg_flash("Naidagdag ang $code $year$sec.", 'success');
+                    audit_log($pdo, 'section_created', "Year $year", "$code $year$sec");
+                    pg_flash("Added $code $year$sec.", 'success');
                 } else {
-                    pg_flash('Mayroon na ang section na iyon.', 'error');
+                    pg_flash('That section already exists.', 'error');
                 }
             }
         }
@@ -124,15 +137,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $row = $s->fetch();
 
             if (!$row) {
-                pg_flash('Hindi nahanap ang section.', 'error');
+                pg_flash('Section not found.', 'error');
             } else {
                 $c = $pdo->prepare('SELECT COUNT(*) FROM room_schedules WHERE program = ? AND year_level = ? AND section = ?');
                 $c->execute([$row['program_code'], $row['year_level'], $row['section_name']]);
                 if ((int)$c->fetchColumn() > 0) {
-                    pg_flash('Hindi mabubura. May klase pa ang section na ito.', 'error');
+                    pg_flash('Cannot delete. This section still has classes.', 'error');
                 } else {
                     $pdo->prepare('DELETE FROM sections WHERE id = ?')->execute([$row['id']]);
-                    pg_flash('Nabura ang section.', 'success');
+                    audit_log($pdo, 'section_deleted', 'Section deleted', $row['program_code'] . ' ' . $row['year_level'] . $row['section_name']);
+                    pg_flash('Section deleted.', 'success');
                 }
             }
         }
@@ -149,7 +163,11 @@ unset($_SESSION['pg_msg'], $_SESSION['pg_type']);
 
 // ---------- Data ----------
 $editId   = (int)($_GET['edit'] ?? 0);
-$programs = $pdo->query('SELECT * FROM programs ORDER BY code')->fetchAll();
+$programs = $pdo->query(
+    'SELECT p.*, s.name AS school_name
+     FROM programs p LEFT JOIN schools s ON s.code = p.school_code
+     ORDER BY s.code, p.code'
+)->fetchAll();
 $allSec   = $pdo->query('SELECT * FROM sections ORDER BY program_code, year_level, section_name')->fetchAll();
 
 $secBy = [];
@@ -163,60 +181,37 @@ if ($editId > 0) {
     $e->execute([$editId]);
     $editProg = $e->fetch() ?: null;
 }
-$pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
+$pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'school_code' => ''];
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Programs &amp; Sections – Class Scheduler</title>
-    <link rel="stylesheet" href="admin.css">
-    <style>
-        .prog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
-        .prog-card { background: #fff; border: 1px solid #ececf1; border-radius: 12px; padding: 16px; }
-        .prog-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-        .prog-code {
-            font-size: 10px; font-weight: 700; color: #9d174d; background: #fce7f3;
-            padding: 3px 9px; border-radius: 6px;
-        }
-        .prog-actions { display: flex; gap: 6px; }
-        .prog-name { font-size: 13px; font-weight: 700; margin: 10px 0 2px; }
-        .year-row { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; }
-        .year-label { font-size: 11px; color: #6b7280; width: 56px; flex-shrink: 0; padding-top: 5px; }
-        .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-        .chip {
-            display: inline-flex; align-items: center; gap: 4px;
-            background: #fdf2f8; color: #9d174d; border: 1px solid #fbcfe8;
-            font-size: 10px; font-weight: 600; padding: 4px 4px 4px 9px; border-radius: 6px;
-        }
-        .chip button {
-            border: none; background: transparent; color: #9d174d; cursor: pointer;
-            font-size: 12px; line-height: 1; padding: 0 4px;
-        }
-        .chip button:hover { color: #b91c1c; }
-        .prog-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px dashed #ececf1; }
-        .add-sec { display: flex; gap: 6px; align-items: center; }
-        .add-sec select, .add-sec input { width: auto; min-width: 90px; }
-    </style>
+    <link rel="stylesheet" href="style/admin.css">
+    
+<link rel="stylesheet" href="style/programs-sections.css">
+<link rel="stylesheet" href="style/sidebar.css">
+<link rel="stylesheet" href="style/navbar.css">
+<link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
+
 </head>
 <body>
 
-<?php include __DIR__ . '/sidebar.php'; ?>
+<?php include __DIR__ . '/includes/sidebar.php'; ?>
 
 <main class="main">
 
-    <div class="topbar">
-        <div class="crumb">Workspace / <span>Programs &amp; Sections</span></div>
-        <div class="semester">● First Semester, AY 2025–2026</div>
-    </div>
+    <?php include __DIR__ . '/includes/navbar.php'; ?>
 
     <div class="head">
         <div>
             <div class="eyebrow">Campus room scheduling</div>
             <h1>Programs &amp; Sections</h1>
-            <p>Pamahalaan ang mga program, year level, at section.</p>
+            <p>Manage programs, year levels, and sections.</p>
         </div>
         <a href="#progForm" class="btn btn-primary">+ Create program</a>
     </div>
@@ -229,8 +224,8 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
     <section class="card" id="progForm">
         <div class="card-head">
             <div>
-                <div class="card-title"><?= $editProg ? 'I-edit ang program' : 'Magdagdag ng program' ?></div>
-                <div class="card-sub">Ang code ang ginagamit sa schedule, halimbawa BSEMC.</div>
+                <div class="card-title"><?= $editProg ? 'Edit program' : 'Add program' ?></div>
+                <div class="card-sub">The code is used in the schedule, for example BSEMC.</div>
             </div>
             <?php if ($editProg): ?><a class="btn btn-sm" href="programs-sections.php">Cancel edit</a><?php endif; ?>
         </div>
@@ -249,8 +244,26 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
                 <input type="text" name="name" value="<?= htmlspecialchars($pf['name']) ?>" placeholder="Bachelor of Science in ..." required>
             </div>
             <div>
+                <label>School</label>
+                <select name="school_code" required>
+                    <option value="">Select school</option>
+                    <?php foreach ($schools as $sc): ?>
+                        <option value="<?= htmlspecialchars($sc['code']) ?>"
+                                <?= $pf['school_code'] === $sc['code'] ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($sc['code'] . ' — ' . $sc['name']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
                 <label>Program chair</label>
-                <input type="text" name="chair" value="<?= htmlspecialchars($pf['chair']) ?>" placeholder="optional">
+                <input type="text" name="chair" list="chairList" autocomplete="off"
+                       value="<?= htmlspecialchars($pf['chair']) ?>" placeholder="Search a professor">
+                <datalist id="chairList">
+                    <?php foreach ($profNames as $pn): ?>
+                        <option value="<?= htmlspecialchars($pn) ?>">
+                    <?php endforeach; ?>
+                </datalist>
             </div>
             <div>
                 <button type="submit" class="btn btn-primary" style="width:100%;">
@@ -263,7 +276,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
     <!-- Program cards -->
     <div class="prog-grid">
         <?php if (empty($programs)): ?>
-            <div class="card empty" style="grid-column: 1 / -1;">Walang program pa.</div>
+            <div class="card empty" style="grid-column: 1 / -1;">No programs yet.</div>
         <?php endif; ?>
 
         <?php foreach ($programs as $p): ?>
@@ -273,7 +286,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
                     <div class="prog-actions">
                         <a class="btn btn-sm" href="?edit=<?= (int)$p['id'] ?>#progForm">Edit ↗</a>
                         <form method="post" action="programs-sections.php" class="inline"
-                              onsubmit="return confirm('Burahin ang program na ito at ang mga section nito?');">
+                              data-confirm="Delete this program and its sections?">
                             <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                             <input type="hidden" name="action" value="delete_program">
                             <input type="hidden" name="id" value="<?= (int)$p['id'] ?>">
@@ -283,6 +296,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
                 </div>
 
                 <div class="prog-name"><?= htmlspecialchars($p['name']) ?></div>
+                <div class="muted">School: <?= htmlspecialchars(($p['school_code'] ?: '—') . ' — ' . ($p['school_name'] ?: 'Unassigned')) ?></div>
                 <div class="muted">Program Chair: <?= htmlspecialchars($p['chair'] ?: '—') ?></div>
 
                 <?php foreach ($years as $y): $list = $secBy[$p['code']][$y] ?? []; ?>
@@ -293,7 +307,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
                                 <span class="chip">
                                     <?= htmlspecialchars($p['code'] . '-' . $y . $s['section_name']) ?>
                                     <form method="post" action="programs-sections.php" class="inline"
-                                          onsubmit="return confirm('Burahin ang section na ito?');">
+                                          data-confirm="Delete this section?">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                         <input type="hidden" name="action" value="delete_section">
                                         <input type="hidden" name="id" value="<?= (int)$s['id'] ?>">
@@ -302,7 +316,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
                                 </span>
                             <?php endforeach; ?>
                             <?php if (empty($list)): ?>
-                                <span class="muted">Walang section</span>
+                                <span class="muted">No sections</span>
                             <?php endif; ?>
                         </div>
                     </div>
@@ -339,5 +353,6 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => ''];
 
 </main>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

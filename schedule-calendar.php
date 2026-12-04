@@ -1,18 +1,18 @@
 <?php
 session_start();
-require 'db.php';
-require 'auth.php';
+require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
 if (!isset($_SESSION['user'])) {
     header('Location: index.php');
     exit;
 }
 
-const DAY_START = 420;   // 7:00 AM sa minuto
-const DAY_END   = 1200;  // 8:00 PM sa minuto
-const PX_HOUR   = 48;    // taas ng isang oras sa pixels
+const DAY_START = 420;   // 7:00 AM in minutes
+const DAY_END   = 1200;  // 8:00 PM in minutes
+const PX_HOUR   = 48;    // height of one hour in pixels
 
-$programs = ['BSEMC', 'BSIT', 'BSCS', 'BSBA', 'BSED', 'BSEE'];
+$programs = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
 $years    = ['1', '2', '3', '4'];
 $sections = ['A', 'B', 'C', 'D'];
 $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
@@ -24,6 +24,7 @@ $progColors = [
     'BSBA'  => ['#dcfce7', '#166534'],
     'BSED'  => ['#ffedd5', '#9a3412'],
     'BSEE'  => ['#ccfbf1', '#0f766e'],
+    'BSCrim'=> ['#fee2e2', '#991b1b'],
 ];
 $defaultColor = ['#f3f4f6', '#374151'];
 
@@ -45,7 +46,7 @@ function qs(array $extra) {
     return '?' . http_build_query(array_merge($_GET, $extra));
 }
 
-// ---------- View at petsa ----------
+// ---------- View and date ----------
 $view = in_array($_GET['view'] ?? '', ['day', 'week', 'month', 'list'], true) ? $_GET['view'] : 'day';
 
 $dt = DateTime::createFromFormat('Y-m-d', $_GET['date'] ?? '') ?: new DateTime();
@@ -67,7 +68,7 @@ $floors   = $pdo->query('SELECT DISTINCT floor FROM rooms ORDER BY floor')->fetc
 $allRooms = $pdo->query('SELECT id, room_no, floor, type FROM rooms ORDER BY room_no')->fetchAll();
 $profs    = $pdo->query('SELECT DISTINCT professor FROM room_schedules ORDER BY professor')->fetchAll(PDO::FETCH_COLUMN);
 
-// ---------- Query ng klase (lahat ng araw, i-group sa PHP) ----------
+// ---------- Class query (all days, grouped in PHP) ----------
 $where = [];
 $params = [];
 if ($fFloor !== '') { $where[] = 'r.floor = ?';     $params[] = (int)$fFloor; }
@@ -81,6 +82,11 @@ if ($fSearch !== '') {
     $like = '%' . $fSearch . '%';
     array_push($params, $like, $like, $like);
 }
+
+$scope = schedule_scope($pdo);
+$where[] = $scope['where'];
+$params = array_merge($params, $scope['params']);
+
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 
 $st = $pdo->prepare(
@@ -97,7 +103,7 @@ foreach ($st->fetchAll() as $row) {
 
 $gridHeight = (DAY_END - DAY_START) / 60 * PX_HOUR;
 
-// ---------- Data para sa Day view ----------
+// ---------- Data for the Day view ----------
 $cols = [];
 foreach ($byDay[$dayNum] ?? [] as $s) {
     $cols[$s['room_id']] ??= ['room_no' => $s['room_no'], 'type' => $s['type'], 'items' => []];
@@ -131,167 +137,25 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Schedule Calendar – Class Scheduler</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+<link rel="stylesheet" href="style/schedule-calendar.css">
+<link rel="stylesheet" href="style/sidebar.css">
+<link rel="stylesheet" href="style/navbar.css">
+<link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
 
-        body {
-            font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #f7f7f9; color: #111827;
-            display: flex; min-height: 100vh;
-        }
-
-        .main { margin-left: 220px; flex: 1; padding: 22px 30px; min-width: 0; }
-
-        .topbar {
-            display: flex; justify-content: space-between; align-items: center;
-            font-size: 11px; color: #6b7280; margin-bottom: 26px;
-        }
-        .topbar .crumb span { color: #111827; font-weight: 600; }
-        .topbar .semester { color: #9d174d; }
-
-        .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 18px; }
-        .eyebrow { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: #9ca3af; margin-bottom: 6px; }
-        .head h1 { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
-        .head p  { font-size: 12px; color: #6b7280; }
-        .btn-create {
-            background: linear-gradient(90deg, #701A46 0%, #500724 100%); color: #fff;
-            border: none; border-radius: 8px; padding: 10px 16px;
-            font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap;
-        }
-
-        .meta {
-            display: flex; justify-content: space-between; align-items: center;
-            margin-bottom: 14px; font-size: 11px; color: #6b7280;
-        }
-        .meta .dot { color: #10b981; }
-        .nav-arrows { display: flex; align-items: center; gap: 8px; }
-        .nav-arrows a {
-            border: 1px solid #e5e7eb; background: #fff; border-radius: 7px;
-            padding: 4px 10px; color: #374151; text-decoration: none; font-size: 13px;
-        }
-        .nav-arrows strong { font-size: 12px; color: #111827; min-width: 180px; text-align: center; }
-
-        .card {
-            background: #fff; border: 1px solid #ececf1; border-radius: 12px;
-            padding: 16px; margin-bottom: 14px;
-        }
-        .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-        .filters label { display: block; font-size: 10px; color: #6b7280; margin-bottom: 4px; }
-        select, input[type=search], input[type=date] {
-            border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px;
-            font-size: 11px; font-family: inherit; color: #111827; background: #fff; min-width: 120px;
-        }
-        input[type=search] { min-width: 260px; }
-        .btn {
-            border-radius: 8px; padding: 8px 14px; font-size: 11px; font-weight: 600;
-            cursor: pointer; font-family: inherit; text-decoration: none; display: inline-block;
-            border: 1px solid #e5e7eb; background: #fff; color: #374151;
-        }
-        .btn-primary { background: linear-gradient(90deg, #701A46 0%, #500724 100%); color: #fff; border: none; }
-        .clear { color: #9d174d; font-size: 11px; font-weight: 600; text-decoration: none; padding: 8px 4px; }
-
-        .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-        .tabs {
-            display: inline-flex; background: #fdf2f8; border: 1px solid #fbcfe8;
-            border-radius: 9px; padding: 3px; gap: 2px;
-        }
-        .tabs a {
-            padding: 6px 14px; border-radius: 7px; font-size: 11px; color: #9d174d;
-            text-decoration: none; font-weight: 500;
-        }
-        .tabs a.active { background: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-
-        .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 10px; color: #6b7280; }
-        .legend span::before {
-            content: ""; display: inline-block; width: 8px; height: 8px;
-            border-radius: 2px; margin-right: 5px;
-        }
-
-        /* ---------- Day plot ---------- */
-        .plot-wrap { overflow-x: auto; border: 1px solid #ececf1; border-radius: 10px; background: #fff; }
-        .plot-head, .plot-body { display: flex; min-width: max-content; }
-        .plot-head { border-bottom: 1px solid #ececf1; background: #fafafb; }
-        .corner, .time-col { flex: 0 0 64px; }
-        .room-head {
-            flex: 0 0 150px; padding: 10px; border-left: 1px solid #ececf1;
-            font-size: 11px; font-weight: 700;
-        }
-        .room-head small { display: block; font-size: 9px; color: #9ca3af; font-weight: 400; margin-top: 2px; }
-        .time-col { position: relative; height: <?= $gridHeight ?>px; border-right: 1px solid #ececf1; }
-        .time-col span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 9px; color: #9ca3af; }
-        .room-col {
-            flex: 0 0 150px; position: relative; height: <?= $gridHeight ?>px;
-            border-left: 1px solid #ececf1;
-            background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, #f3f3f6 47px, #f3f3f6 48px);
-        }
-        .block {
-            position: absolute; left: 4px; right: 4px; border-radius: 7px;
-            padding: 6px 8px; font-size: 10px; line-height: 1.35; overflow: hidden;
-        }
-        .block.pending { opacity: .7; border: 1px dashed currentColor; }
-        .block b { display: block; font-size: 11px; }
-        .block small { display: block; opacity: .85; }
-
-        /* ---------- Week ---------- */
-        .week-grid { display: grid; grid-template-columns: repeat(7, minmax(150px, 1fr)); gap: 10px; overflow-x: auto; }
-        .week-day { border: 1px solid #ececf1; border-radius: 10px; padding: 10px; background: #fafafb; min-height: 240px; }
-        .week-day.today { border-color: #db2777; background: #fdf2f8; }
-        .week-day h4 { font-size: 12px; margin-bottom: 8px; }
-        .week-item {
-            border-radius: 7px; padding: 6px 8px; margin-bottom: 6px; font-size: 10px; line-height: 1.35;
-        }
-        .week-item b { display: block; font-size: 11px; }
-        .week-item.pending { opacity: .7; }
-
-        /* ---------- Month ---------- */
-        .month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
-        .month-head { font-size: 9px; text-transform: uppercase; color: #9ca3af; text-align: center; padding: 6px; letter-spacing: .08em; }
-        .month-cell {
-            border: 1px solid #ececf1; border-radius: 8px; min-height: 84px; padding: 8px;
-            text-decoration: none; color: #111827; background: #fff; display: block;
-        }
-        .month-cell:hover { border-color: #db2777; }
-        .month-cell.empty { border: none; background: transparent; pointer-events: none; }
-        .month-cell.today { border-color: #db2777; }
-        .month-cell .num { font-size: 12px; font-weight: 700; }
-        .month-cell .count {
-            display: inline-block; margin-top: 8px; font-size: 10px;
-            background: #fce7f3; color: #9d174d; padding: 2px 8px; border-radius: 99px;
-        }
-
-        /* ---------- List ---------- */
-        table { width: 100%; border-collapse: collapse; font-size: 12px; }
-        th {
-            text-align: left; font-size: 9px; text-transform: uppercase; letter-spacing: .08em;
-            color: #9ca3af; font-weight: 600; padding: 12px 14px; border-bottom: 1px solid #ececf1;
-        }
-        td { padding: 12px 14px; border-bottom: 1px solid #f3f3f6; color: #374151; }
-        .tag { font-size: 9px; font-weight: 600; padding: 3px 8px; border-radius: 99px; }
-        .tag.pending   { background: #fef3c7; color: #92400e; }
-        .tag.submitted { background: #ecfdf5; color: #047857; }
-        .empty { text-align: center; padding: 30px; color: #9ca3af; font-size: 12px; }
-
-        .footer { display: flex; justify-content: space-between; margin-top: 16px; font-size: 10px; color: #9ca3af; }
-
-        @media (max-width: 900px) {
-            .main { margin-left: 0; padding: 16px; }
-        }
-    </style>
 </head>
 <body>
 
-<?php include __DIR__ . '/sidebar.php'; ?>
+<?php include __DIR__ . '/includes/sidebar.php'; ?>
 
 <main class="main">
 
-    <div class="topbar">
-        <div class="crumb">Workspace / <span>Schedule Calendar</span></div>
-        <div class="semester">● First Semester, AY 2025–2026</div>
-    </div>
+    <?php include __DIR__ . '/includes/navbar.php'; ?>
 
     <div class="head">
         <div>
@@ -321,11 +185,11 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         <input type="hidden" name="view" value="<?= $view ?>">
         <div>
             <label>Date</label>
-            <input type="date" name="date" value="<?= $dateStr ?>" onchange="this.form.submit()">
+            <input type="date" name="date" value="<?= $dateStr ?>" data-autosubmit>
         </div>
         <div>
             <label>Floor</label>
-            <select name="floor" onchange="this.form.submit()">
+            <select name="floor" data-autosubmit>
                 <option value="">All floors</option>
                 <?php foreach ($floors as $f): ?>
                     <option value="<?= $f ?>" <?= (string)$f === (string)$fFloor ? 'selected' : '' ?>>Floor <?= $f ?></option>
@@ -334,7 +198,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         </div>
         <div>
             <label>Program</label>
-            <select name="prog" onchange="this.form.submit()">
+            <select name="prog" data-autosubmit>
                 <option value="">All programs</option>
                 <?php foreach ($programs as $p): ?>
                     <option value="<?= $p ?>" <?= $p === $fProg ? 'selected' : '' ?>><?= $p ?></option>
@@ -343,7 +207,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         </div>
         <div>
             <label>Room</label>
-            <select name="room" onchange="this.form.submit()">
+            <select name="room" data-autosubmit>
                 <option value="0">All rooms</option>
                 <?php foreach ($allRooms as $r): ?>
                     <option value="<?= $r['id'] ?>" <?= (int)$r['id'] === $fRoom ? 'selected' : '' ?>>Room <?= htmlspecialchars($r['room_no']) ?></option>
@@ -352,7 +216,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         </div>
         <div>
             <label>Professor</label>
-            <select name="prof" onchange="this.form.submit()">
+            <select name="prof" data-autosubmit>
                 <option value="">All professors</option>
                 <?php foreach ($profs as $p): ?>
                     <option value="<?= htmlspecialchars($p) ?>" <?= $p === $fProf ? 'selected' : '' ?>><?= htmlspecialchars($p) ?></option>
@@ -361,7 +225,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         </div>
         <div>
             <label>Year</label>
-            <select name="year" onchange="this.form.submit()">
+            <select name="year" data-autosubmit>
                 <option value="">All years</option>
                 <?php foreach ($years as $y): ?>
                     <option value="<?= $y ?>" <?= $y === $fYear ? 'selected' : '' ?>><?= $y ?></option>
@@ -370,7 +234,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         </div>
         <div>
             <label>Section</label>
-            <select name="sec" onchange="this.form.submit()">
+            <select name="sec" data-autosubmit>
                 <option value="">All sections</option>
                 <?php foreach ($sections as $s): ?>
                     <option value="<?= $s ?>" <?= $s === $fSec ? 'selected' : '' ?>><?= $s ?></option>
@@ -399,7 +263,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             <a href="<?= qs(['view' => 'list']) ?>"  class="<?= $view === 'list' ? 'active' : '' ?>">List</a>
         </div>
         <div class="legend">
-            <?php foreach ($programs as $p): [$bg, $fg] = $progColors[$p]; ?>
+            <?php foreach ($programs as $p): [$bg, $fg] = $progColors[$p] ?? $defaultColor; ?>
                 <span style="--c: <?= $fg ?>;"><?= $p ?></span>
             <?php endforeach; ?>
         </div>
@@ -409,9 +273,9 @@ $currentPage = basename($_SERVER['PHP_SELF']);
     <?php if ($view === 'day'): ?>
         <div class="card" style="padding:0;">
             <?php if (empty($cols)): ?>
-                <div class="empty">Walang klase sa araw na ito.</div>
+                <div class="empty">No classes on this day.</div>
             <?php else: ?>
-            <div class="plot-wrap">
+            <div class="plot-wrap" style="--grid-height: <?= $gridHeight ?>px;">
                 <div class="plot-head">
                     <div class="corner"></div>
                     <?php foreach ($cols as $c): ?>
@@ -437,11 +301,13 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                                 [$bg, $fg] = $progColors[$s['program']] ?? $defaultColor;
                             ?>
                                 <div class="block <?= htmlspecialchars($s['status']) ?>"
+                                     title="Status: <?= htmlspecialchars(schedule_status_label($s['status'])) ?>"
                                      style="top: <?= $top ?>px; height: <?= $height ?>px; background: <?= $bg ?>; color: <?= $fg ?>;">
                                     <b><?= htmlspecialchars($s['course']) ?></b>
                                     <small><?= htmlspecialchars(trim($s['program'] . ' ' . $s['year_level'] . $s['section'])) ?></small>
                                     <small><?= fmtTime($s['start_time']) ?> – <?= fmtTime($s['end_time']) ?></small>
                                     <small><?= htmlspecialchars($s['professor']) ?></small>
+                                    <small class="status-note"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></small>
                                 </div>
                             <?php endforeach; ?>
                         </div>
@@ -462,15 +328,18 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                 <div class="week-day <?= $isThis ? 'today' : '' ?>">
                     <h4><?= $dayNames[$i] ?> <span style="color:#9ca3af;"><?= $d->format('M j') ?></span></h4>
                     <?php if (empty($items)): ?>
-                        <div style="font-size:10px;color:#9ca3af;">Walang klase</div>
+                        <div style="font-size:10px;color:#9ca3af;">No classes</div>
                     <?php endif; ?>
                     <?php foreach ($items as $s):
                         [$bg, $fg] = $progColors[$s['program']] ?? $defaultColor;
                     ?>
-                        <div class="week-item <?= htmlspecialchars($s['status']) ?>" style="background:<?= $bg ?>; color:<?= $fg ?>;">
+                        <div class="week-item <?= htmlspecialchars($s['status']) ?>"
+                             title="Status: <?= htmlspecialchars(schedule_status_label($s['status'])) ?>"
+                             style="background:<?= $bg ?>; color:<?= $fg ?>;">
                             <b><?= htmlspecialchars($s['course']) ?></b>
                             <?= fmtTime($s['start_time']) ?> – <?= fmtTime($s['end_time']) ?><br>
                             Room <?= htmlspecialchars($s['room_no']) ?> · <?= htmlspecialchars(trim($s['program'] . ' ' . $s['year_level'] . $s['section'])) ?>
+                            <small class="status-note"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></small>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -502,7 +371,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                     <a class="month-cell <?= $isThis ? 'today' : '' ?>"
                        href="<?= qs(['view' => 'day', 'date' => $cd->format('Y-m-d')]) ?>">
                         <div class="num"><?= $day ?></div>
-                        <span class="count"><?= $cnt ?> klase</span>
+                        <span class="count"><?= $cnt ?> classes</span>
                     </a>
                 <?php endfor; ?>
             </div>
@@ -523,7 +392,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                 </thead>
                 <tbody>
                     <?php if (empty($listItems)): ?>
-                        <tr><td colspan="6" class="empty">Walang klase sa araw na ito.</td></tr>
+                        <tr><td colspan="6" class="empty">No classes on this day.</td></tr>
                     <?php endif; ?>
                     <?php foreach ($listItems as $s): ?>
                         <tr>
@@ -532,7 +401,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                             <td><?= htmlspecialchars(trim($s['program'] . ' ' . $s['year_level'] . $s['section'])) ?></td>
                             <td><?= htmlspecialchars($s['course']) ?></td>
                             <td><?= htmlspecialchars($s['professor']) ?></td>
-                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(ucfirst($s['status'])) ?></span></td>
+                            <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></span></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
@@ -547,5 +416,6 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 
 </main>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

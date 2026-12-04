@@ -1,7 +1,7 @@
 <?php
 session_start();
-require 'db.php';
-require 'auth.php';
+require __DIR__ . '/database/db.php';
+require __DIR__ . '/includes/auth.php';
 
 require_admin($pdo);
 
@@ -34,20 +34,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $err = '';
             if ($no === '' || strlen($no) > 10) {
-                $err = 'Ilagay ang room number (hanggang 10 characters).';
+                $err = 'Enter the room number (up to 10 characters).';
             } elseif (!in_array($type, $types, true)) {
-                $err = 'Pumili ng tamang room type.';
+                $err = 'Select a valid room type.';
             } elseif ($floor < 1 || $floor > 10) {
-                $err = 'Ang floor ay dapat nasa pagitan ng 1 at 10.';
+                $err = 'Floor must be between 1 and 10.';
             } elseif ($seats < 1 || $seats > 500) {
-                $err = 'Ang seats ay dapat nasa pagitan ng 1 at 500.';
+                $err = 'Seats must be between 1 and 500.';
             } elseif (!isset($statuses[$status])) {
-                $err = 'Pumili ng tamang status.';
+                $err = 'Select a valid status.';
             } else {
                 $dup = $pdo->prepare('SELECT id FROM rooms WHERE room_no = ? AND id <> ?');
                 $dup->execute([$no, $id]);
                 if ($dup->fetch()) {
-                    $err = 'May kuwarto na may ganitong room number.';
+                    $err = 'A room with this number already exists.';
                 }
             }
 
@@ -56,18 +56,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($id > 0) {
                 $pdo->prepare('UPDATE rooms SET room_no = ?, type = ?, floor = ?, seats = ?, status = ? WHERE id = ?')
                     ->execute([$no, $type, $floor, $seats, $status, $id]);
-                rm_flash("Na-update ang Room $no.", 'success');
+                audit_log($pdo, 'room_updated', "Floor $floor, $seats seats, $status", "Room $no");
+                rm_flash("Room $no updated.", 'success');
             } else {
                 $pdo->prepare('INSERT INTO rooms (room_no, type, floor, seats, status) VALUES (?, ?, ?, ?, ?)')
                     ->execute([$no, $type, $floor, $seats, $status]);
-                rm_flash("Naidagdag ang Room $no.", 'success');
+                audit_log($pdo, 'room_created', "Floor $floor, $seats seats, $status", "Room $no");
+                rm_flash("Room $no added.", 'success');
             }
         }
 
         if ($act === 'delete') {
+            $roomId = (int)($_POST['room_id'] ?? 0);
+            $roomNo = $pdo->prepare('SELECT room_no FROM rooms WHERE id = ?');
+            $roomNo->execute([$roomId]);
+            $roomNo = $roomNo->fetchColumn();
             $pdo->prepare('DELETE FROM rooms WHERE id = ?')
-                ->execute([(int)($_POST['room_id'] ?? 0)]);
-            rm_flash('Nabura ang kuwarto at ang mga klase nito.', 'success');
+                ->execute([$roomId]);
+            audit_log($pdo, 'room_deleted', 'Room and its classes deleted', 'Room ' . $roomNo);
+            rm_flash('Room and its classes deleted.', 'success');
         }
     }
 
@@ -105,34 +112,37 @@ if ($editId > 0) {
 }
 $form = $edit ?: ['id' => 0, 'room_no' => '', 'type' => $types[0], 'floor' => 2, 'seats' => 40, 'status' => 'available'];
 
-$totalRooms = (int)$pdo->query('SELECT COUNT(*) FROM rooms')->fetchColumn();
-$availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'available'")->fetchColumn();
+$snapshot = room_snapshot($pdo);
+$totalRooms = $snapshot['total'];
+$availRooms = $snapshot['available'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Room Management – Class Scheduler</title>
-    <link rel="stylesheet" href="admin.css">
+    <link rel="stylesheet" href="style/admin.css">
+<link rel="stylesheet" href="style/sidebar.css">
+<link rel="stylesheet" href="style/navbar.css">
+<link rel="stylesheet" href="style/responsive.css">
+<link rel="stylesheet" href="style/theme.css">
+
 </head>
 <body>
 
-<?php include __DIR__ . '/sidebar.php'; ?>
+<?php include __DIR__ . '/includes/sidebar.php'; ?>
 
 <main class="main">
 
-    <div class="topbar">
-        <div class="crumb">Workspace / <span>Room Management</span></div>
-        <div class="semester">● First Semester, AY 2025–2026</div>
-    </div>
+    <?php include __DIR__ . '/includes/navbar.php'; ?>
 
     <div class="head">
         <div>
             <div class="eyebrow">Campus room scheduling</div>
             <h1>Room Management</h1>
-            <p>Magdagdag, i-edit, o burahin ang mga kuwarto sa campus.</p>
+            <p>Add, edit, or delete campus rooms.</p>
         </div>
         <a href="#roomForm" class="btn btn-primary">+ Add room</a>
     </div>
@@ -143,15 +153,16 @@ $availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'avail
 
     <div class="stats">
         <div class="stat"><div class="label">Total rooms</div><div class="value"><?= $totalRooms ?></div></div>
-        <div class="stat"><div class="label">Available</div><div class="value"><?= $availRooms ?></div></div>
-        <div class="stat"><div class="label">Maintenance</div><div class="value"><?= $totalRooms - $availRooms ?></div></div>
+        <div class="stat"><div class="label">Available now</div><div class="value"><?= $availRooms ?></div></div>
+        <div class="stat"><div class="label">Occupied now</div><div class="value"><?= $snapshot['occupied'] ?></div></div>
+        <div class="stat"><div class="label">Maintenance</div><div class="value"><?= $snapshot['maintenance'] ?></div></div>
     </div>
 
     <!-- Filter -->
     <form method="get" class="card filters">
         <div>
             <label>Floor</label>
-            <select name="floor" onchange="this.form.submit()">
+            <select name="floor" data-autosubmit>
                 <option value="">All floors</option>
                 <?php foreach ($floors as $f): ?>
                     <option value="<?= $f ?>" <?= (string)$f === (string)$fFloor ? 'selected' : '' ?>>Floor <?= $f ?></option>
@@ -164,8 +175,8 @@ $availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'avail
     <section class="card" id="roomForm">
         <div class="card-head">
             <div>
-                <div class="card-title"><?= $edit ? 'I-edit ang Room ' . htmlspecialchars($edit['room_no']) : 'Magdagdag ng kuwarto' ?></div>
-                <div class="card-sub">Dapat unique ang room number.</div>
+                <div class="card-title"><?= $edit ? 'Edit Room ' . htmlspecialchars($edit['room_no']) : 'Add room' ?></div>
+                <div class="card-sub">The room number must be unique.</div>
             </div>
             <?php if ($edit): ?>
                 <a class="btn btn-sm" href="room-management.php">Cancel edit</a>
@@ -228,7 +239,7 @@ $availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'avail
             </thead>
             <tbody>
                 <?php if (empty($rooms)): ?>
-                    <tr><td colspan="6" class="empty">Walang kuwarto.</td></tr>
+                    <tr><td colspan="6" class="empty">No rooms yet.</td></tr>
                 <?php endif; ?>
 
                 <?php foreach ($rooms as $r): ?>
@@ -246,7 +257,7 @@ $availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'avail
                             <div class="actions">
                                 <a class="btn btn-sm" href="?edit=<?= (int)$r['id'] ?>&floor=<?= urlencode($fFloor) ?>#roomForm">Edit ↗</a>
                                 <form method="post" action="room-management.php" class="inline"
-                                      onsubmit="return confirm('Burahin ang kuwartong ito? Mabubura rin ang mga klase nito.');">
+                                      data-confirm="Delete this room? Its classes will also be deleted.">
                                     <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                     <input type="hidden" name="action" value="delete">
                                     <input type="hidden" name="room_id" value="<?= (int)$r['id'] ?>">
@@ -267,5 +278,6 @@ $availRooms = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE status = 'avail
 
 </main>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

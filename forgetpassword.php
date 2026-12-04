@@ -1,6 +1,6 @@
 <?php
 session_start();
-require 'db.php';
+require __DIR__ . '/database/db.php';
 
 $errors    = [];
 $email     = '';
@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['email'] = 'Please enter a valid school email address.';
     } else {
         try {
-            // Gagawa lang ng request kung may account talaga ang email
+            // Only create a request if the email really has an account
             $acc = $pdo->prepare('SELECT id FROM users WHERE email = ?');
             $acc->execute([$email]);
 
@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            // Parehong mensahe kahit wala ang email, para hindi malaman ng iba kung sino ang may account
+            // Same message even if the email does not exist, so nobody can tell which accounts exist
             $submitted = true;
             $email = '';
         } catch (PDOException $e) {
@@ -39,90 +39,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="icon" type="image/png" href="images/logo.png">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Forgot Password – Class Scheduler</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+<link rel="stylesheet" href="style/forgot-password.css">
+<link rel="stylesheet" href="style/responsive.css">
 
-        body {
-            font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            min-height: 100vh;
-            color: #111827;
-            background: url("signin-bg.png") center / cover no-repeat fixed;
-            display: flex; align-items: center; justify-content: center;
-            padding: 16px;
-        }
-        body::before {
-            content: ""; position: fixed; inset: 0;
-            background: rgba(20, 10, 25, .45); z-index: 0;
-        }
-
-        .card {
-            position: relative; z-index: 1;
-            width: 100%; max-width: 330px;
-            background: #fff; border-radius: 14px;
-            padding: 26px 26px 22px; text-align: center;
-            box-shadow: 0 16px 40px rgba(0, 0, 0, .25);
-        }
-        .card h1 { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
-        .card .lead {
-            font-size: 10px; color: #6b7280; line-height: 1.5;
-            margin-bottom: 18px; padding: 0 8px;
-        }
-
-        .alert {
-            border-radius: 7px; padding: 8px 10px;
-            font-size: 10px; margin-bottom: 12px; text-align: left;
-        }
-        .alert-error   { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-        .alert-success { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-
-        .field { text-align: left; margin-bottom: 16px; }
-        .field label {
-            display: block; font-size: 10px; font-weight: 600;
-            color: #111827; margin-bottom: 5px;
-        }
-        .field input {
-            width: 100%; padding: 8px 10px;
-            border: 1px solid #d1d5db; border-radius: 7px;
-            font-size: 10px; font-family: inherit; color: #111827; outline: none;
-        }
-        .field input::placeholder { color: #9ca3af; }
-        .field input:focus {
-            border-color: #be185d;
-            box-shadow: 0 0 0 3px rgba(190, 24, 93, .12);
-        }
-        .field .error { color: #b91c1c; font-size: 10px; margin-top: 3px; }
-
-        .btn-reset {
-            width: 100%; padding: 9px;
-            background: #be185d; color: #fff;
-            border: none; border-radius: 7px;
-            font-size: 10px; font-weight: 600; cursor: pointer; font-family: inherit;
-        }
-        .btn-reset:hover { background: #9d174d; }
-
-        .ok-icon {
-            width: 48px; height: 48px; border-radius: 50%;
-            background: #ecfdf5; color: #059669;
-            display: grid; place-items: center; margin: 0 auto 12px;
-            font-size: 22px; font-weight: 700;
-        }
-        .pending-box {
-            background: #fdf2f8; border-radius: 7px;
-            padding: 9px 11px; text-align: left;
-            font-size: 10px; color: #6b7280; margin: 12px 0 16px;
-        }
-        .pending-box strong { display: block; color: #111827; font-size: 11px; margin-bottom: 2px; }
-
-        .back {
-            display: inline-block; margin-top: 14px;
-            font-size: 10px; color: #374151; text-decoration: none;
-        }
-        .back:hover { color: #111827; }
-    </style>
 </head>
 <body>
 
@@ -163,5 +87,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <?php endif; ?>
 </div>
 
+<script src="script/app.js" defer></script>
 </body>
 </html>

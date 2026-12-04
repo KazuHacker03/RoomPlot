@@ -1,0 +1,124 @@
+/* Dark theme. The toggle lives in the sidebar (includes/sidebar.php). */
+[data-theme="dark"] { color-scheme: dark; }
+
+[data-theme="dark"] body { background: #0f1117; color: #e5e7eb; }
+[data-theme="dark"] .main { background: #0f1117; }
+
+/* ---------- Sidebar + navbar ---------- */
+[data-theme="dark"] .sidebar { background: #151823; border-right-color: #262b3a; color: #cbd5e1; }
+[data-theme="dark"] .navbar { background: #0f1117; color: #9ca3af; }
+[data-theme="dark"] .nav-crumb span,
+[data-theme="dark"] .topbar .crumb span { color: #f3f4f6; }
+[data-theme="dark"] .nav-avatar { background: #3b1229; color: #f9a8d4; }
+[data-theme="dark"] .sb-campus,
+[data-theme="dark"] .sb-help { background: #171b26; border-color: #2a3040; }
+[data-theme="dark"] .sb-help strong,
+[data-theme="dark"] .sb-user-name { color: #f3f4f6; }
+[data-theme="dark"] .sb-nav a { color: #aeb7c9; }
+[data-theme="dark"] .sb-nav a:hover { background: #1f2432; color: #f3f4f6; }
+[data-theme="dark"] .sb-nav a.active { background: #3b1229; color: #f9a8d4; }
+[data-theme="dark"] .sb-badge { background: #4a2c12; color: #fbbf24; }
+[data-theme="dark"] .sb-avatar { background: #3b1229; color: #f9a8d4; }
+[data-theme="dark"] .sb-theme { background: #171b26; border-color: #2a3040; color: #aeb7c9; }
+[data-theme="dark"] .sb-theme:hover { background: #1f2432; color: #f3f4f6; }
+[data-theme="dark"] .sb-theme[aria-pressed="true"] { background: #3b1229; border-color: #7a1e47; color: #f9a8d4; }
+[data-theme="dark"] .sb-toggle { background: #171b26; border-color: #2a3040; color: #e5e7eb; }
+[data-theme="dark"] .sb-user { border-top-color: #262b3a; }
+[data-theme="dark"] .sb-logout { color: #9ca3af; }
+[data-theme="dark"] .sb-user-id,
+[data-theme="dark"] .sb-user-role,
+[data-theme="dark"] .sb-campus small { color: #9ca3af; }
+[data-theme="dark"] .sb-user-school { color: #f9a8d4; }
+
+/* ---------- Cards + surfaces ---------- */
+[data-theme="dark"] .card,
+[data-theme="dark"] .panel,
+[data-theme="dark"] .stat,
+[data-theme="dark"] .stat-card,
+[data-theme="dark"] .table-card,
+[data-theme="dark"] .filters,
+[data-theme="dark"] .prog-card,
+[data-theme="dark"] .plot-wrap,
+[data-theme="dark"] .report,
+[data-theme="dark"] .subject-card,
+[data-theme="dark"] .empty,
+[data-theme="dark"] .tabs a.active {
+  background: #171b26; border-color: #2a3040; color: #e5e7eb;
+}
+[data-theme="dark"] .card-title,
+[data-theme="dark"] .panel-title,
+[data-theme="dark"] .stat-value,
+[data-theme="dark"] .head h1,
+[data-theme="dark"] .hero h1,
+[data-theme="dark"] h1,
+[data-theme="dark"] h2,
+[data-theme="dark"] h3,
+[data-theme="dark"] h4,
+[data-theme="dark"] strong { color: #f3f4f6; }
+[data-theme="dark"] .card-sub,
+[data-theme="dark"] .panel-sub,
+[data-theme="dark"] .stat-sub,
+[data-theme="dark"] .stat .sub,
+[data-theme="dark"] .eyebrow,
+[data-theme="dark"] .meta,
+[data-theme="dark"] .head p,
+[data-theme="dark"] .hero p,
+[data-theme="dark"] .footer,
+[data-theme="dark"] .muted,
+[data-theme="dark"] .topbar,
+[data-theme="dark"] .legend,
+[data-theme="dark"] .floor-label,
+[data-theme="dark"] .util-head,
+[data-theme="dark"] .subject-help,
+[data-theme="dark"] .subject-card-copy small { color: #9ca3af; }
+[data-theme="dark"] .floor-label b { color: #f3f4f6; }
+[data-theme="dark"] .tabs a { color: #9ca3af; }
+[data-theme="dark"] .tabs a.active { color: #f3f4f6; }
+
+/* ---------- Forms ---------- */
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background: #11151f; border-color: #333a4a; color: #e5e7eb;
+}
+[data-theme="dark"] input::placeholder { color: #6b7280; }
+[data-theme="dark"] .btn { background: #1f2432; border-color: #333a4a; color: #e5e7eb; }
+[data-theme="dark"] .btn:hover { background: #262c3c; color: #fff; }
+[data-theme="dark"] .btn-primary { background: #be185d; border-color: #be185d; color: #fff; }
+[data-theme="dark"] .btn-reject,
+[data-theme="dark"] .btn-danger { background: #2a1216; border-color: #7f1d1d; color: #fca5a5; }
+[data-theme="dark"] .btn-ghost { background: #1f2432; border-color: #333a4a; color: #e5e7eb; }
+
+/* ---------- Tables ---------- */
+[data-theme="dark"] table th { background: #1b2030; color: #9ca3af; border-bottom-color: #2a3040; }
+[data-theme="dark"] table td { border-bottom-color: #262b3a; color: #d1d5db; }
+[data-theme="dark"] table tr:hover td { background: #1b2030; }
+
+/* ---------- Status + alerts ---------- */
+[data-theme="dark"] .tag { background: #1f2432; color: #d1d5db; }
+[data-theme="dark"] .tag.submitted,
+[data-theme="dark"] .tag.pending { background: #3a2a0d; color: #fbbf24; }
+[data-theme="dark"] .tag.approved { background: #0f2a20; color: #6ee7b7; }
+[data-theme="dark"] .tag.rejected { background: #3a1212; color: #fca5a5; }
+[data-theme="dark"] .alert { background: #1f2432; border-color: #333a4a; color: #e5e7eb; }
+[data-theme="dark"] .alert-success { background: #0f2a20; border-color: #14532d; color: #a7f3d0; }
+[data-theme="dark"] .alert-error { background: #3a1212; border-color: #7f1d1d; color: #fecaca; }
+[data-theme="dark"] .alert-info { background: #12213a; border-color: #1e3a8a; color: #bfdbfe; }
+
+/* ---------- Dashboard + rooms ---------- */
+[data-theme="dark"] .donut { background: conic-gradient(#db2777 0% var(--util), #262b3a var(--util) 100%); }
+[data-theme="dark"] .donut-inner { background: #171b26; }
+[data-theme="dark"] .bar { background: #262b3a; }
+[data-theme="dark"] .room { border-color: transparent; }
+[data-theme="dark"] .room.available { background: #0f2a20; border-color: #14532d; }
+[data-theme="dark"] .room.occupied { background: #12213a; border-color: #1e3a8a; }
+[data-theme="dark"] .room.maintenance { background: #2a1a0d; border-color: #7c2d12; }
+[data-theme="dark"] .room.reserved { background: #1e1635; border-color: #4c1d95; }
+[data-theme="dark"] .room small { color: #9ca3af; }
+
+/* ---------- Schedule calendar ---------- */
+[data-theme="dark"] .week-day { background: #171b26; border-color: #2a3040; }
+[data-theme="dark"] .week-day.today { background: #2a1420; border-color: #db2777; }
+[data-theme="dark"] .month-cell { background: #171b26; border-color: #2a3040; color: #e5e7eb; }
+[data-theme="dark"] .month-cell.today { background: #2a1420; }
+[data-theme="dark"] .week-item { color: inherit; }
