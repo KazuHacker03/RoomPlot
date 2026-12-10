@@ -402,9 +402,6 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subje
             <h1>Professors &amp; Subjects</h1>
             <p><?= $isDean ? 'View professors, program chairs, and subjects under ' . htmlspecialchars($me['school_code']) . '.' : 'Manage professors and subjects, and see every user account.' ?></p>
         </div>
-        <?php if (!$isDean): ?>
-        <a href="#pForm" class="btn btn-primary"><?= $tab === 'subjects' ? '+ Add subject' : '+ Add professor' ?></a>
-        <?php endif; ?>
     </div>
 
     <?php if ($msg): ?>

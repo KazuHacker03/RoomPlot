@@ -250,9 +250,6 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
             <h1>Programs &amp; Sections</h1>
             <p><?= $isDean ? 'View programs, sections, and program chairs under ' . htmlspecialchars($me['school_code']) . '.' : 'Manage programs, year levels, and sections.' ?></p>
         </div>
-        <?php if (!$isDean): ?>
-        <a href="#progForm" class="btn btn-primary">+ Create program</a>
-        <?php endif; ?>
     </div>
 
     <?php if ($msg): ?>

@@ -144,7 +144,6 @@ $availRooms = $snapshot['available'];
             <h1>Room Management</h1>
             <p>Add, edit, or delete campus rooms.</p>
         </div>
-        <a href="#roomForm" class="btn btn-primary">+ Add room</a>
     </div>
 
     <?php if ($msg): ?>
