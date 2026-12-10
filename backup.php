@@ -181,7 +181,6 @@ foreach ($tables as $table) {
 
     <div class="footer">
         <span>Every export is recorded in the Audit Log.</span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

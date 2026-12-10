@@ -79,7 +79,7 @@ body {
 .subject-card-copy small { color: #6b7280; font-size: 9px; }
 .subject-empty { grid-column: 1 / -1; color: #6b7280; font-size: 11px; padding: 12px; border: 1px dashed #d1d5db; border-radius: 8px; }
 
-input[type=text], input[type=number], input[type=email], select {
+input[type=text], input[type=number], input[type=email], input[type=date], select {
     width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px;
     font-size: 11px; font-family: inherit; color: #111827; background: #fff;
 }
@@ -87,6 +87,21 @@ input:focus, select:focus { outline: none; border-color: #db2777; box-shadow: 0 
 
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .filters select { min-width: 140px; width: auto; }
+.filters input[type=date] { width: auto; min-width: 140px; }
+.filters.audit-filters {
+    display: grid; grid-template-columns: minmax(180px, 1.5fr) minmax(150px, 1fr) 150px 150px auto auto;
+    align-items: end;
+}
+.audit-filters > div { min-width: 0; }
+.audit-filters input, .audit-filters select { width: 100%; }
+.audit-filters .btn { width: auto; }
+.audit-table { table-layout: fixed; }
+.audit-table th, .audit-table td { overflow-wrap: anywhere; }
+.audit-table th:nth-child(1), .audit-table td:nth-child(1) { width: 19%; white-space: nowrap; font-size: 11px; }
+.audit-table th:nth-child(2), .audit-table td:nth-child(2) { width: 17%; }
+.audit-table th:nth-child(3), .audit-table td:nth-child(3) { width: 13%; }
+.audit-table th:nth-child(4), .audit-table td:nth-child(4) { width: 12%; }
+.audit-table th:nth-child(6), .audit-table td:nth-child(6) { width: 9%; }
 
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th {
@@ -119,4 +134,5 @@ tr:last-child td { border-bottom: none; }
 
 @media (max-width: 900px) {
     .main { margin-left: 0; padding: 16px; }
+    .filters.audit-filters { grid-template-columns: 1fr 1fr; }
 }

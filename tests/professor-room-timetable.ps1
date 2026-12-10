@@ -14,10 +14,17 @@ function Query([string]$sql) {
 
 $dow = [int](Get-Date).DayOfWeek
 $todayNum = if ($dow -eq 0) { 7 } else { $dow }
-$slot = Query "SELECT s.room_id, s.course, s.day_num FROM room_schedules s WHERE s.status = 'approved' ORDER BY s.day_num, s.start_time LIMIT 1"
-$profUser = Query "SELECT u.employee_id FROM users u WHERE u.role = 'Professor' AND NOT EXISTS (SELECT 1 FROM room_schedules s WHERE s.professor = u.full_name) LIMIT 1"
+$profUser = Query "SELECT employee_id, full_name FROM users WHERE role = 'Professor' ORDER BY employee_id LIMIT 1"
+if (-not $profUser) {
+    'PASS: professor room timetable checks (no professor account)'
+    exit 0
+}
+$profParts = $profUser.Trim() -split "`t"
+$employeeId = $profParts[0]
+$profName = $profParts[1]
 
-if (-not $slot -or -not $profUser) {
+$slot = Query "SELECT s.room_id, s.course, s.day_num FROM room_schedules s WHERE s.status = 'approved' AND NOT EXISTS (SELECT 1 FROM room_schedules x WHERE x.professor = '$profName' AND x.course = s.course) ORDER BY s.day_num, s.start_time LIMIT 1"
+if (-not $slot) {
     'PASS: professor room timetable checks (no data to test)'
     exit 0
 }
@@ -28,7 +35,6 @@ $course = $parts[1]
 $dayNum = [int]$parts[2]
 $delta = ($dayNum - $todayNum + 7) % 7
 $date = (Get-Date).AddDays($delta).ToString('yyyy-MM-dd')
-$employeeId = $profUser.Trim()
 
 $origHash = (Query "SELECT password FROM users WHERE employee_id = '$employeeId'").Trim()
 $origFlag = (Query "SELECT must_change_password FROM users WHERE employee_id = '$employeeId'").Trim()

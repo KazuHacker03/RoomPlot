@@ -144,7 +144,7 @@ $sbAccount = [
 
     <div class="sb-campus">
         Main Campus
-        <small>Academic Year 2025–2026</small>
+        <small>Academic Year 2026-2027</small>
     </div>
 
     <button type="button" class="sb-theme" id="themeToggle" aria-pressed="false">

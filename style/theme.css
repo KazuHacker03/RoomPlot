@@ -83,6 +83,28 @@
 [data-theme="dark"] textarea {
   background: #11151f; border-color: #333a4a; color: #e5e7eb;
 }
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] .filters input[type="date"] {
+  background: #11151f; border-color: #333a4a; color: #e5e7eb; color-scheme: dark;
+}
+[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(.8); cursor: pointer;
+}
+[data-theme="dark"] input[type="date"]::-webkit-datetime-edit,
+[data-theme="dark"] input[type="date"]::-webkit-datetime-edit-fields-wrapper {
+  color: #e5e7eb; background: transparent;
+}
+[data-theme="dark"] input[type="date"]::-webkit-datetime-edit-text { color: #9ca3af; }
+[data-theme="dark"] input[type="date"]::-webkit-datetime-edit-month-field,
+[data-theme="dark"] input[type="date"]::-webkit-datetime-edit-day-field,
+[data-theme="dark"] input[type="date"]::-webkit-datetime-edit-year-field {
+  color: #e5e7eb; background: transparent; border-radius: 3px;
+}
+[data-theme="dark"] input[type="date"]:focus::-webkit-datetime-edit-month-field,
+[data-theme="dark"] input[type="date"]:focus::-webkit-datetime-edit-day-field,
+[data-theme="dark"] input[type="date"]:focus::-webkit-datetime-edit-year-field {
+  background: #3b1229; color: #f9a8d4;
+}
 [data-theme="dark"] input::placeholder { color: #6b7280; }
 [data-theme="dark"] .btn { background: #1f2432; border-color: #333a4a; color: #e5e7eb; }
 [data-theme="dark"] .btn:hover { background: #262c3c; color: #fff; }

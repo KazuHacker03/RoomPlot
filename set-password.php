@@ -185,7 +185,6 @@ $eye = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="curr
 
     <div class="footer">
         <span>Never share your password with anyone.</span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

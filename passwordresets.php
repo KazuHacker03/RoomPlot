@@ -168,7 +168,6 @@ $resets = $pdo->query(
 
     <div class="footer">
         <span>Requests are reviewed by the system administrator.</span>
-        <span>Database connected · v1.0</span>
     </div>
 </main>
 

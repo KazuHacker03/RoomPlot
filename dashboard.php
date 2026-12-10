@@ -80,9 +80,6 @@ $currentDate = date('l, F j, Y');
         <p>Here's what's happening across your classrooms today.</p>
         <div class="hero-actions">
             <a href="schedule-reports.php" class="btn">View reports</a>
-            <?php if (can_edit($pdo)): ?>
-                <a href="schedule-calendar.php" class="btn btn-primary">+ Create schedule</a>
-            <?php endif; ?>
         </div>
     </section>
 

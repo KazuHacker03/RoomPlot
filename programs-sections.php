@@ -13,7 +13,8 @@ if (empty($_SESSION['csrf'])) {
 }
 
 $years = ['1', '2', '3', '4'];
-$profNames = $pdo->query('SELECT name FROM professors ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
+// Only accounts with the Program Chair role can be assigned as a program chair.
+$chairNames = $pdo->query("SELECT full_name FROM users WHERE role = 'Program Chair' ORDER BY full_name")->fetchAll(PDO::FETCH_COLUMN);
 $schools = $pdo->query('SELECT code, name FROM schools ORDER BY code')->fetchAll();
 $schoolCodes = array_column($schools, 'code');
 
@@ -49,8 +50,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $err = 'Enter the full program name.';
             } elseif (!in_array($school, $schoolCodes, true)) {
                 $err = 'Select a school.';
-            } elseif ($chair !== '' && !in_array($chair, $profNames, true)) {
-                $err = 'Select a program chair from the list.';
+            } elseif ($chair !== '' && !in_array($chair, $chairNames, true)) {
+                // Keep the chair already saved on this program editable.
+                $cur = $pdo->prepare('SELECT chair FROM programs WHERE id = ?');
+                $cur->execute([$id]);
+                if ($cur->fetchColumn() !== $chair) {
+                    $err = 'Select a program chair account from the list.';
+                }
             } else {
                 $dup = $pdo->prepare('SELECT id FROM programs WHERE code = ? AND id <> ?');
                 $dup->execute([$code, $id]);
@@ -292,9 +298,9 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
             <div>
                 <label>Program chair</label>
                 <input type="text" name="chair" list="chairList" autocomplete="off"
-                       value="<?= htmlspecialchars($pf['chair']) ?>" placeholder="Search a professor">
+                       value="<?= htmlspecialchars($pf['chair']) ?>" placeholder="Search a program chair">
                 <datalist id="chairList">
-                    <?php foreach ($profNames as $pn): ?>
+                    <?php foreach ($chairNames as $pn): ?>
                         <option value="<?= htmlspecialchars($pn) ?>">
                     <?php endforeach; ?>
                 </datalist>
@@ -389,7 +395,6 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
 
     <div class="footer">
         <span><?= $isDean ? 'View only. Ask the administrator to make changes.' : 'Programs and sections with classes cannot be deleted.' ?></span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

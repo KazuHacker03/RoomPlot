@@ -217,6 +217,43 @@ if ($isDean) {
                  WHERE ps.professor_id = p.id) AS subject_list
          FROM professors p ORDER BY p.name'
     )->fetchAll();
+
+    // Admin sees every account, not just the professor list.
+    $accounts = $pdo->query('SELECT full_name, email, role, school_code FROM users ORDER BY full_name')->fetchAll();
+    $schoolByProgram = $pdo->query('SELECT code, school_code FROM programs')->fetchAll(PDO::FETCH_KEY_PAIR);
+    $profByName = [];
+    foreach ($profs as $p) {
+        $key = strtolower($p['name']);
+        if (!isset($profByName[$key])) $profByName[$key] = $p;
+    }
+
+    $rows = [];
+    $accountNames = [];
+    foreach ($accounts as $a) {
+        $key = strtolower($a['full_name']);
+        $accountNames[$key] = true;
+        $p = $profByName[$key] ?? null;
+        $school = $a['school_code'] ?: ($schoolByProgram[$p['department'] ?? ''] ?? '');
+        $rows[] = [
+            'id'           => $p ? (int)$p['id'] : 0,
+            'name'         => $a['full_name'],
+            'email'        => $p['email'] ?? $a['email'],
+            'department'   => $p['department'] ?? '',
+            'school_code'  => $school,
+            'cnt'          => $p['cnt'] ?? 0,
+            'subject_list' => $p['subject_list'] ?? '',
+            'role'         => $a['role'],
+        ];
+    }
+    // Professors without a login account still belong on the list.
+    foreach ($profs as $p) {
+        if (isset($accountNames[strtolower($p['name'])])) continue;
+        $p['role'] = 'Professor';
+        $p['school_code'] = $schoolByProgram[$p['department'] ?? ''] ?? '';
+        $rows[] = $p;
+    }
+    $profs = $rows;
+    usort($profs, fn($a, $b) => strcasecmp($a['name'], $b['name']));
 }
 
 // Name lookup for the professor form: pick a known name and fill email/program.
@@ -363,7 +400,7 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subje
         <div>
             <div class="eyebrow">Campus room scheduling</div>
             <h1>Professors &amp; Subjects</h1>
-            <p><?= $isDean ? 'View professors, program chairs, and subjects under ' . htmlspecialchars($me['school_code']) . '.' : 'Manage the list of professors and subjects.' ?></p>
+            <p><?= $isDean ? 'View professors, program chairs, and subjects under ' . htmlspecialchars($me['school_code']) . '.' : 'Manage professors and subjects, and see every user account.' ?></p>
         </div>
         <?php if (!$isDean): ?>
         <a href="#pForm" class="btn btn-primary"><?= $tab === 'subjects' ? '+ Add subject' : '+ Add professor' ?></a>
@@ -376,7 +413,7 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subje
 
     <div class="tabs">
         <a href="?tab=professors" class="<?= $tab === 'professors' ? 'active' : '' ?>">
-            Professors <span class="count"><?= count($profs) ?></span>
+            <?= $isDean ? 'Professors' : 'Users' ?> <span class="count"><?= count($profs) ?></span>
         </a>
         <a href="?tab=subjects" class="<?= $tab === 'subjects' ? 'active' : '' ?>">
             Subjects <span class="count"><?= count($allSubjects) ?></span>
@@ -464,8 +501,10 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subje
         <table>
             <thead>
                 <tr>
-                    <th>Professor</th>
+                    <th><?= $isDean ? 'Professor' : 'User' ?></th>
                     <th>Email</th>
+                    <?php if (!$isDean): ?><th>Role</th><?php endif; ?>
+                    <?php if (!$isDean): ?><th>School</th><?php endif; ?>
                     <th>Program</th>
                     <th>Subjects</th>
                     <th>Schedules</th>
@@ -474,7 +513,7 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subje
             </thead>
             <tbody>
                 <?php if (empty($profs)): ?>
-                    <tr><td colspan="<?= $isDean ? 5 : 6 ?>" class="empty">No professors yet.</td></tr>
+                    <tr><td colspan="<?= $isDean ? 5 : 8 ?>" class="empty">No professors yet.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($profs as $p): ?>
                     <tr>
@@ -485,11 +524,16 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subje
                             <?php endif; ?>
                         </td>
                         <td><?= htmlspecialchars($p['email'] ?: '—') ?></td>
+                        <?php if (!$isDean): ?>
+                        <td><span class="tag"><?= htmlspecialchars($p['role'] ?? 'Professor') ?></span></td>
+                        <td><?= htmlspecialchars($p['school_code'] ?: '—') ?></td>
+                        <?php endif; ?>
                         <td><?= htmlspecialchars($p['department'] ?: '—') ?></td>
                         <td><?= htmlspecialchars($p['subject_list'] ?: '—') ?></td>
                         <td><?= (int)$p['cnt'] ?> schedule<?= (int)$p['cnt'] === 1 ? '' : 's' ?></td>
                         <?php if (!$isDean): ?>
                         <td class="text-right">
+                            <?php if ((int)$p['id'] > 0): ?>
                             <div class="actions">
                                 <a class="btn btn-sm" href="?tab=professors&edit=<?= (int)$p['id'] ?>#pForm">Edit ↗</a>
                                 <form method="post" action="professors-subjects.php" class="inline"
@@ -501,6 +545,9 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subje
                                     <button type="submit" class="btn btn-sm btn-reject">Delete</button>
                                 </form>
                             </div>
+                            <?php else: ?>
+                                <span class="muted">Account only</span>
+                            <?php endif; ?>
                         </td>
                         <?php endif; ?>
                     </tr>
@@ -673,7 +720,6 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subje
 
     <div class="footer">
         <span><?= $isDean ? 'View only. Ask the administrator to make changes.' : 'Professors with classes cannot be deleted.' ?></span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

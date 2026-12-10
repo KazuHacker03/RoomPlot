@@ -39,9 +39,9 @@ try {
 
     $html = [string]$progs.Content
     Assert ($html -notmatch 'Warning|Fatal error|Notice|Deprecated|Undefined') 'Dean Programs page has a PHP warning.'
-    $shownProgs = @([regex]::Matches($html, 'prog-code">(BS[A-Za-z]+)<') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    $shownProgs = @([regex]::Matches($html, 'prog-code">([A-Z0-9-]+)<') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
     foreach ($code in $expectedProgs) { Assert ($shownProgs -contains $code) "Dean cannot see program $code." }
-    foreach ($code in @([regex]::Matches($html, 'prog-code">(BS[A-Za-z]+)<') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)) {
+    foreach ($code in @([regex]::Matches($html, 'prog-code">([A-Z0-9-]+)<') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)) {
         Assert ($expectedProgs -contains $code) "Dean sees program $code outside school $deanSchool."
     }
     Assert ($html -match 'Program Chair:') 'Program cards do not show the program chair.'
@@ -69,6 +69,14 @@ try {
     $csrf = [regex]::Match($html, 'name="csrf" value="([^"]+)"').Groups[1].Value
     Invoke-WebRequest -Uri "$base/programs-sections.php" -Method Post -WebSession $dean -Body @{ csrf = $csrf; action = 'save_program'; code = 'ZZTEST'; name = 'Dean Block Test'; school_code = $deanSchool } -UseBasicParsing -MaximumRedirection 5 | Out-Null
     Assert ((Query "SELECT COUNT(*) FROM programs WHERE code = 'ZZTEST'").Trim() -eq '0') 'Dean POST created a program.'
+
+    # The Program chair dropdown only offers accounts with the Program Chair role.
+    $admin = Login 'EMP-0002' 'Admin@123'
+    $adminHtml = [string](Invoke-WebRequest -Uri "$base/programs-sections.php" -WebSession $admin -UseBasicParsing).Content
+    $chairList = [regex]::Match($adminHtml, '(?s)<datalist id="chairList">(.*?)</datalist>').Groups[1].Value
+    $chairOptions = @([regex]::Matches($chairList, '<option value="([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+    $chairAccounts = @(Query "SELECT full_name FROM users WHERE role = 'Program Chair' ORDER BY full_name" | ForEach-Object { $_.Trim() })
+    Assert (($chairOptions -join '|') -eq ($chairAccounts -join '|')) 'Program chair dropdown does not match Program Chair accounts.'
 
     foreach ($viewer in @(@('EMP-0004', 'Chair@1234'), @('EMP-0005', 'Prof@1234'))) {
         $s = Login $viewer[0] $viewer[1]

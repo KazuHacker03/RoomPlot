@@ -12,45 +12,45 @@
         }
 
         .card {
-            width: 100%; max-width: 330px;
+            width: 100%; max-width: 400px;
             background: #fff;
             border: 1px solid #e5e7eb;
-            border-radius: 14px;
-            padding: 28px 26px 24px;
+            border-radius: 16px;
+            padding: 34px 32px 30px;
             box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
         }
 
         .brand {
             display: flex; align-items: center; justify-content: center;
-            gap: 10px; margin-bottom: 26px;
+            gap: 12px; margin-bottom: 26px;
         }
-        .brand img { width: 44px; height: 44px; object-fit: contain; }
-        .brand-divider { width: 1px; height: 30px; background: #d1d5db; }
-        .brand-name { font-weight: 700; font-size: 13px; color: #111827; }
-        .brand-sub  { font-size: 10px; color: #4b5563; margin-top: 1px; }
+        .brand img { width: 56px; height: 56px; object-fit: contain; }
+        .brand-divider { width: 1px; height: 34px; background: #d1d5db; }
+        .brand-name { font-weight: 700; font-size: 15px; color: #111827; }
+        .brand-sub  { font-size: 11px; color: #4b5563; margin-top: 1px; }
 
-        .card h1 { font-size: 17px; font-weight: 700; text-align: center; margin-bottom: 6px; }
+        .card h1 { font-size: 24px; font-weight: 700; text-align: center; margin-bottom: 8px; }
         .card .lead {
-            font-size: 10px; color: #6b7280; text-align: center;
-            line-height: 1.5; margin-bottom: 20px; padding: 0 10px;
+            font-size: 12px; color: #6b7280; text-align: center;
+            line-height: 1.5; margin-bottom: 22px; padding: 0 8px;
         }
 
         .alert {
-            border-radius: 8px; padding: 9px 11px;
-            font-size: 11px; margin-bottom: 14px;
+            border-radius: 8px; padding: 10px 12px;
+            font-size: 12px; margin-bottom: 16px;
         }
         .alert-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 
-        .field { margin-bottom: 13px; }
+        .field { margin-bottom: 15px; }
         .field label {
-            display: block; font-size: 11px; font-weight: 600;
-            color: #111827; margin-bottom: 5px;
+            display: block; font-size: 12px; font-weight: 600;
+            color: #111827; margin-bottom: 6px;
         }
         .field input,
         .field select {
-            width: 100%; padding: 8px 11px;
-            border: 1px solid #d1d5db; border-radius: 7px;
-            font-size: 11px; font-family: inherit; color: #111827;
+            width: 100%; padding: 10px 12px;
+            border: 1px solid #d1d5db; border-radius: 8px;
+            font-size: 13px; font-family: inherit; color: #111827;
             background: #fff; outline: none;
         }
         .field input::placeholder { color: #9ca3af; }
@@ -61,7 +61,7 @@
             border-color: #db2777;
             box-shadow: 0 0 0 3px rgba(219, 39, 119, .12);
         }
-        .field .error { color: #b91c1c; font-size: 10px; margin-top: 3px; }
+        .field .error { color: #b91c1c; font-size: 11px; margin-top: 3px; }
 
         .select-wrap { position: relative; }
         .select-wrap::after {
@@ -74,53 +74,53 @@
         }
 
         .note {
-            display: flex; gap: 8px; align-items: center;
-            background: #fdf2f8; border-radius: 7px;
-            padding: 9px 11px; font-size: 10px; color: #6b7280;
-            line-height: 1.45; margin: 4px 0 16px;
+            display: flex; gap: 10px; align-items: center;
+            background: #fdf2f8; border-radius: 8px;
+            padding: 10px 12px; font-size: 11px; color: #6b7280;
+            line-height: 1.45; margin: 4px 0 18px;
         }
-        .note svg { width: 13px; height: 13px; flex-shrink: 0; color: #db2777; }
+        .note svg { width: 15px; height: 15px; flex-shrink: 0; color: #db2777; }
 
         .btn-submit {
-            width: 100%; padding: 10px;
+            width: 100%; padding: 12px;
             background: #db2777; color: #fff;
-            border: none; border-radius: 7px;
-            font-size: 11px; font-weight: 600; cursor: pointer;
+            border: none; border-radius: 8px;
+            font-size: 13px; font-weight: 600; cursor: pointer;
             font-family: inherit;
         }
         .btn-submit:hover { background: #be185d; }
 
         .back {
             display: flex; align-items: center; justify-content: center; gap: 6px;
-            margin-top: 14px;
-            font-size: 11px; color: #374151; text-decoration: none;
+            margin-top: 16px;
+            font-size: 12px; color: #374151; text-decoration: none;
         }
         .back:hover { color: #111827; }
-        .back svg { width: 12px; height: 12px; }
+        .back svg { width: 13px; height: 13px; }
 
-        .footer { margin-top: 18px; font-size: 10px; color: #6b7280; text-align: center; }
+        .footer { margin-top: 20px; font-size: 11px; color: #6b7280; text-align: center; }
 
         /* ---------- Success state ---------- */
         .ok-wrap { text-align: center; padding: 8px 0 4px; }
         .ok-icon {
-            width: 56px; height: 56px; border-radius: 50%;
+            width: 62px; height: 62px; border-radius: 50%;
             background: #ecfdf5; color: #059669;
             display: grid; place-items: center;
-            margin: 0 auto 14px; font-size: 26px; font-weight: 700;
+            margin: 0 auto 14px; font-size: 28px; font-weight: 700;
         }
-        .ok-wrap h2 { font-size: 17px; margin-bottom: 8px; }
-        .ok-wrap p { font-size: 10px; color: #6b7280; line-height: 1.5; margin-bottom: 16px; }
+        .ok-wrap h2 { font-size: 22px; margin-bottom: 8px; }
+        .ok-wrap p { font-size: 11px; color: #6b7280; line-height: 1.5; margin-bottom: 16px; }
         .pending-box {
-            background: #fdf2f8; border-radius: 7px;
-            padding: 9px 11px; text-align: left;
-            font-size: 10px; color: #6b7280; margin-bottom: 16px;
+            background: #fdf2f8; border-radius: 8px;
+            padding: 10px 12px; text-align: left;
+            font-size: 11px; color: #6b7280; margin-bottom: 16px;
         }
-        .pending-box strong { display: block; color: #111827; font-size: 11px; margin-bottom: 2px; }
+        .pending-box strong { display: block; color: #111827; font-size: 12px; margin-bottom: 2px; }
         .btn-link {
             display: block; text-align: center;
             background: #db2777; color: #fff;
-            border-radius: 7px; padding: 10px;
-            font-size: 11px; font-weight: 600; text-decoration: none;
+            border-radius: 8px; padding: 12px;
+            font-size: 13px; font-weight: 600; text-decoration: none;
         }
         .btn-link:hover { background: #be185d; }
 

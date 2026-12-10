@@ -135,7 +135,6 @@ switch ($view) {
         $next  = (clone $dt)->modify('+1 day')->format('Y-m-d');
 }
 
-$addLink = can_edit($pdo) ? 'room-plotting.php' : null;
 $currentPage = basename($_SERVER['PHP_SELF']);
 ?>
 <!DOCTYPE html>
@@ -167,9 +166,6 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             <h1>Schedule Calendar</h1>
             <p>Plan, coordinate, and keep your campus connected.</p>
         </div>
-        <?php if ($addLink): ?>
-            <a href="<?= $addLink ?>" class="btn-create">+ Create schedule</a>
-        <?php endif; ?>
     </div>
 
     <div class="meta">
@@ -415,7 +411,6 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 
     <div class="footer">
         <span>Pending classes are shown faded until the section timetable is submitted.</span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

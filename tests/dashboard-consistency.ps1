@@ -54,6 +54,10 @@ try {
     Assert ($dOccupied -eq $aOccupied) "Dashboard occupied $dOccupied does not match availability occupied $aOccupied."
     Assert ($dAvailable -eq $aAvailable) "Dashboard available $dAvailable does not match availability available $aAvailable."
 
+    # Room status must follow the database clock, not a PHP timezone offset.
+    $expectedOccupied = [int](Text (Query "SELECT COUNT(DISTINCT s.room_id) FROM room_schedules s JOIN rooms r ON r.id = s.room_id WHERE r.status <> 'maintenance' AND s.day_num = WEEKDAY(CURDATE()) + 1 AND s.start_time <= CURTIME() AND s.end_time > CURTIME()"))
+    Assert ($dOccupied -eq $expectedOccupied) "Dashboard occupied $dOccupied does not match the current database clock ($expectedOccupied)."
+
     $expectedPending = [int](Text (Query "SELECT COUNT(DISTINCT CONCAT(program,'|',year_level,'|',section)) FROM room_schedules WHERE status = 'submitted'"))
     Assert ($dPending -eq $expectedPending) "Dashboard pending $dPending does not match Schedule Approvals count $expectedPending."
 } finally {

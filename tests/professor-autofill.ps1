@@ -27,6 +27,17 @@ try {
     Assert ($html -match 'id="profDept"') 'Professor program select id is missing.'
     Assert ($html -match 'function applyName') 'Name autofill script is missing.'
     Assert ($html -match 'function filterSubjects') 'Subject filtering script is missing.'
+    Assert ($html -match '<th>Role</th>') 'Admin user list has no role column.'
+    Assert ($html -match '<th>School</th>') 'Admin user list has no school column.'
+
+    $deanSchool = Query "SELECT school_code FROM users WHERE employee_id = 'EMP-0003'"
+    if ($deanSchool) {
+        Assert ($html -match [regex]::Escape($deanSchool.Trim())) "School $($deanSchool.Trim()) is not listed."
+    }
+
+    foreach ($user in @(Query "SELECT full_name FROM users ORDER BY full_name" | ForEach-Object { $_.Trim() })) {
+        Assert ($html -match [regex]::Escape($user)) "User $user is not listed in the admin view."
+    }
 
     $prof = Query "SELECT name FROM professors ORDER BY name LIMIT 1"
     if ($prof) {

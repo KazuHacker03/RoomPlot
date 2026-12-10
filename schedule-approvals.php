@@ -333,7 +333,6 @@ foreach ($rows as $r) {
 
     <div class="footer">
         <span>Approve or reject applies to the whole section (program, year, and section).</span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

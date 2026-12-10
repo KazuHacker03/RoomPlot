@@ -74,7 +74,7 @@ function audit_label($action) {
         <a class="btn" href="backup.php">Backup &amp; Export</a>
     </div>
 
-    <form method="get" class="card filters">
+    <form method="get" class="card filters audit-filters">
         <div>
             <label>Search</label>
             <input type="text" name="q" value="<?= htmlspecialchars($q) ?>" placeholder="Name, email, Employee ID, details">
@@ -111,7 +111,7 @@ function audit_label($action) {
     </form>
 
     <section class="card" style="padding:0;">
-        <table>
+        <table class="audit-table">
             <thead>
                 <tr>
                     <th>Time</th>
@@ -145,7 +145,6 @@ function audit_label($action) {
 
     <div class="footer">
         <span>Showing the latest 300 matching entries.</span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

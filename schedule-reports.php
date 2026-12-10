@@ -150,9 +150,6 @@ $statusLabel = $fStatus !== '' ? schedule_status_label($fStatus) : 'All statuses
             <h1>Schedule Reports</h1>
             <p>Your campus schedule, organized and ready to share.</p>
         </div>
-        <?php if (can_edit($pdo)): ?>
-            <a href="room-plotting.php" class="btn-create">+ Create schedule</a>
-        <?php endif; ?>
     </div>
 
     <div class="meta no-print">
@@ -275,7 +272,7 @@ $statusLabel = $fStatus !== '' ? schedule_status_label($fStatus) : 'All statuses
             </div>
 
             <div class="report-line" style="margin-top:10px;">
-                <?= $dt->format('l, F j, Y') ?> · First Semester, AY 2025–2026
+                <?= $dt->format('l, F j, Y') ?> · First Semester, AY 2026-2027
             </div>
         </div>
 
@@ -331,7 +328,6 @@ $statusLabel = $fStatus !== '' ? schedule_status_label($fStatus) : 'All statuses
 
     <div class="footer no-print">
         <span>Reports are generated from the current room schedule.</span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

@@ -273,7 +273,6 @@ $availRooms = $snapshot['available'];
 
     <div class="footer">
         <span>Changes here affect the room list in Room Plotting and Room Availability.</span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>

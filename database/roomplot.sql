@@ -268,7 +268,8 @@ INSERT INTO programs (code, name, chair, school_code) VALUES
 ('BSBA',   'BS in Business Administration',                 'Dr. Ramon Lim',        'SBAA'),
 ('BSED',   'BS in Secondary Education',                     'Dr. Grace Dela Cruz',  'SED'),
 ('BSEE',   'BS in Electrical Engineering',                  'Engr. Paolo Garcia',   'SAS'),
-('BSCrim', 'BS in Criminology',                             'Dr. Elena Bautista',   'SCJPAG');
+('BSCrim', 'BS in Criminology',                             'Dr. Elena Bautista',   'SCJPAG'),
+('GENED',  'General Education',                             '',                     'SAS');
 
 INSERT INTO sections (program_code, year_level, section_name)
 SELECT p.code, y.year_level, s.section_name

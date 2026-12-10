@@ -30,8 +30,8 @@ $nbInitials = $sbInitials ?? strtoupper(substr($nbName, 0, 1));
     </div>
     <div class="nav-right">
         <span class="nav-semester">
-            <span class="nav-semester-long">● First Semester, AY 2025–2026</span>
-            <span class="nav-semester-short">● 1st Sem, AY 2025–26</span>
+            <span class="nav-semester-long">● First Semester, AY 2026–2027</span>
+            <span class="nav-semester-short">● 1st Sem, AY 2026–27</span>
         </span>
         <span class="nav-avatar" title="<?= htmlspecialchars($nbName) ?>"><?= htmlspecialchars($nbInitials) ?></span>
     </div>

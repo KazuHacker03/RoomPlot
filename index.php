@@ -71,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <div class="hero-footer">© 2026 City College of San Jose Del Monte</div>
     <div class="hero-footer">All Rights Reserved</div>
+    <div class="hero-footer">BSEMC 3A SY.2026-2027</div>
 </section>
 
 <!-- ============ RIGHT: LOGIN FORM ============ -->

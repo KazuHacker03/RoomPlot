@@ -184,7 +184,6 @@ $ss = in_array($_GET['ss'] ?? '', $sections, true) ? $_GET['ss'] : 'A';
 $floors   = $pdo->query('SELECT DISTINCT floor FROM rooms ORDER BY floor')->fetchAll(PDO::FETCH_COLUMN);
 $types    = $pdo->query('SELECT DISTINCT type FROM rooms ORDER BY type')->fetchAll(PDO::FETCH_COLUMN);
 $allRooms = $pdo->query('SELECT id, room_no FROM rooms ORDER BY room_no')->fetchAll();
-$profList = $pdo->query('SELECT name FROM professors ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
 
 // Major subjects only for the selected program ($sp); Minor subjects for every program.
 $subjSt = $pdo->prepare(
@@ -195,9 +194,41 @@ $subjSt = $pdo->prepare(
 );
 $subjSt->execute([$sp]);
 $subjectList = $subjSt->fetchAll();
+
+// Labels and hours for every subject, so a professor's full subject list works.
 $subjectHoursMap = [];
-foreach ($subjectList as $sub) {
+$subjectLabels = [];
+foreach ($pdo->query('SELECT code, title, subject_type, hours FROM subjects') as $sub) {
     $subjectHoursMap[$sub['code']] = (float)$sub['hours'];
+    $tag = ($sub['subject_type'] ?? 'minor') === 'major' ? 'Major' : 'Minor';
+    $subjectLabels[$sub['code']] = $sub['code'] . ' · ' . $sub['title']
+        . ' (' . $tag . ', ' . format_subject_hours($sub['hours'] ?? 3) . ')';
+}
+
+// Only professors who teach a subject offered by the selected program.
+$profSt = $pdo->prepare(
+    "SELECT DISTINCT p.name
+     FROM professors p
+     JOIN professor_subjects ps ON ps.professor_id = p.id
+     JOIN subjects s ON s.id = ps.subject_id
+     WHERE s.subject_type = 'minor' OR s.program_code = ?
+     ORDER BY p.name"
+);
+$profSt->execute([$sp]);
+$profList = $profSt->fetchAll(PDO::FETCH_COLUMN);
+
+// Every subject assigned to each professor; the selected program's major comes first.
+$profSubjSt = $pdo->prepare(
+    "SELECT p.name, s.code
+     FROM professors p
+     JOIN professor_subjects ps ON ps.professor_id = p.id
+     JOIN subjects s ON s.id = ps.subject_id
+     ORDER BY p.name, (s.program_code = ?) DESC, s.code"
+);
+$profSubjSt->execute([$sp]);
+$profSubjects = [];
+foreach ($profSubjSt->fetchAll() as $row) {
+    $profSubjects[$row['name']][] = $row['code'];
 }
 
 // 30-minute time slots between DAY_START (7:00 AM) and DAY_END (8:00 PM)
@@ -301,7 +332,6 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
             <h1>Room Plotting</h1>
             <p>Plan, coordinate, and keep your campus connected.</p>
         </div>
-        <a href="#submissions" class="btn-create">+ Create schedule</a>
     </div>
 
     <?php if ($message): ?>
@@ -373,6 +403,27 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
             <input type="hidden" name="program" value="<?= htmlspecialchars($sp) ?>">
 
             <div>
+                <label>Professor</label>
+                <input type="text" name="professor" id="plotProf" list="profList" autocomplete="off"
+                       value="<?= htmlspecialchars($cf['professor']) ?>" placeholder="Search a professor" required>
+                <datalist id="profList">
+                    <?php foreach ($profList as $pn): ?>
+                        <option value="<?= htmlspecialchars($pn) ?>">
+                    <?php endforeach; ?>
+                </datalist>
+            </div>
+            <div>
+                <label>Course</label>
+                <select name="course" id="plotCourse" required>
+                    <option value="">Select a subject</option>
+                    <?php foreach ($subjectList as $sub): ?>
+                        <option value="<?= htmlspecialchars($sub['code']) ?>" <?= $cf['course'] === $sub['code'] ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($subjectLabels[$sub['code']]) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
                 <label>Room</label>
                 <select name="room_id" required>
                     <option value="">Select</option>
@@ -406,29 +457,6 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                         <option value="<?= $val ?>" <?= $cf['end'] === $val ? 'selected' : '' ?>><?= $label ?></option>
                     <?php endforeach; ?>
                 </select>
-            </div>
-            <div>
-                <label>Course</label>
-                <input type="text" name="course" id="plotCourse" list="subjectList" autocomplete="off"
-                       value="<?= htmlspecialchars($cf['course']) ?>" placeholder="Search a subject" required>
-                <datalist id="subjectList">
-                    <?php foreach ($subjectList as $sub):
-                        $tag = ($sub['subject_type'] ?? 'minor') === 'major' ? 'Major' : 'Minor';
-                    ?>
-                        <option value="<?= htmlspecialchars($sub['code']) ?>"
-                                label="<?= htmlspecialchars($sub['code'] . ' · ' . $sub['title'] . ' (' . $tag . ', ' . format_subject_hours($sub['hours'] ?? 3) . ')') ?>">
-                    <?php endforeach; ?>
-                </datalist>
-            </div>
-            <div>
-                <label>Professor</label>
-                <input type="text" name="professor" list="profList" autocomplete="off"
-                       value="<?= htmlspecialchars($cf['professor']) ?>" placeholder="Search a professor" required>
-                <datalist id="profList">
-                    <?php foreach ($profList as $pn): ?>
-                        <option value="<?= htmlspecialchars($pn) ?>">
-                    <?php endforeach; ?>
-                </datalist>
             </div>
             <div style="display:flex; gap:6px;">
                 <button type="submit" class="btn btn-primary" style="width:100%;">
@@ -623,7 +651,6 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
 
     <div class="footer">
         <span>Pending classes are shown faded until the section timetable is submitted.</span>
-        <span>Database connected · v1.0</span>
     </div>
 
 </main>
@@ -635,7 +662,10 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
     var startSel = document.getElementById('plotStart');
     var endSel = document.getElementById('plotEnd');
     var courseInp = document.getElementById('plotCourse');
-    if (!startSel || !endSel || !courseInp) return;
+    var profInp = document.getElementById('plotProf');
+    var profSubjects = <?= json_encode($profSubjects) ?>;
+    var subjectLabels = <?= json_encode($subjectLabels) ?>;
+    if (!startSel || !endSel || !courseInp || !profInp) return;
 
     function toMin(val) {
         if (!val) return null;
@@ -660,12 +690,36 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
         }
     }
 
+    // Professor first: list all of the professor's subjects and prefill one.
+    function applyProfessor() {
+        var codes = profSubjects[profInp.value.trim()];
+        if (!codes || !codes.length) return;
+        var current = courseInp.value;
+        courseInp.innerHTML = '';
+        var blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = 'Select a subject';
+        courseInp.appendChild(blank);
+        codes.forEach(function (code) {
+            var opt = document.createElement('option');
+            opt.value = code;
+            opt.textContent = subjectLabels[code] || code;
+            courseInp.appendChild(opt);
+        });
+        courseInp.value = codes.indexOf(current) !== -1 ? current : codes[0];
+        autoEnd();
+    }
+    profInp.addEventListener('input', applyProfessor);
+    profInp.addEventListener('change', applyProfessor);
+
     courseInp.addEventListener('change', autoEnd);
     startSel.addEventListener('change', function () {
         if (!endSel.value || subjectHours[courseInp.value.trim()]) {
             autoEnd();
         }
     });
+
+    if (profInp.value.trim()) applyProfessor();
 })();
 </script>
 </body>
