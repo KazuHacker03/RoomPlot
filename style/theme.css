@@ -72,8 +72,10 @@
 [data-theme="dark"] .subject-help,
 [data-theme="dark"] .subject-card-copy small { color: #9ca3af; }
 [data-theme="dark"] .floor-label b { color: #f3f4f6; }
+[data-theme="dark"] .tabs { background: #151823; border-color: #2a3040; }
 [data-theme="dark"] .tabs a { color: #9ca3af; }
-[data-theme="dark"] .tabs a.active { color: #f3f4f6; }
+[data-theme="dark"] .tabs a.active { color: #f3f4f6; box-shadow: none; }
+[data-theme="dark"] .count { background: #3b1229; color: #f9a8d4; }
 
 /* ---------- Forms ---------- */
 [data-theme="dark"] input,
@@ -122,3 +124,71 @@
 [data-theme="dark"] .month-cell { background: #171b26; border-color: #2a3040; color: #e5e7eb; }
 [data-theme="dark"] .month-cell.today { background: #2a1420; }
 [data-theme="dark"] .week-item { color: inherit; }
+
+/* ---------- Room availability ---------- */
+[data-theme="dark"] .card h3,
+[data-theme="dark"] .card .value { color: #f3f4f6; }
+[data-theme="dark"] .card .value.muted,
+[data-theme="dark"] .card .meta-line,
+[data-theme="dark"] .card .label { color: #9ca3af; }
+[data-theme="dark"] .sep { border-top-color: #262b3a; }
+[data-theme="dark"] .btn-view { background: #1f2432; border-color: #333a4a; color: #e5e7eb; }
+[data-theme="dark"] .btn-view:hover { background: #262c3c; color: #fff; }
+[data-theme="dark"] .pill.occupied { background: #3b1229; color: #f9a8d4; }
+[data-theme="dark"] .pill.available { background: #0f2a20; color: #6ee7b7; }
+[data-theme="dark"] .pill.maintenance { background: #3a210d; color: #fdba74; }
+[data-theme="dark"] .slot { background: #14532d; }
+[data-theme="dark"] .slot.busy { background: #9d174d; }
+
+/* ---------- Room plotting & calendar grid ---------- */
+[data-theme="dark"] .add-grid { background: #151823; border-color: #333a4a; }
+[data-theme="dark"] .add-grid label,
+[data-theme="dark"] .row-filters label,
+[data-theme="dark"] .filters label { color: #9ca3af; }
+[data-theme="dark"] .pill-count { background: #3b1229; color: #f9a8d4; }
+[data-theme="dark"] .plot-head { background: #1b2030; border-bottom-color: #2a3040; }
+[data-theme="dark"] .room-head { border-left-color: #2a3040; color: #f3f4f6; }
+[data-theme="dark"] .room-head small { color: #9ca3af; }
+[data-theme="dark"] .time-col { border-right-color: #2a3040; }
+[data-theme="dark"] .room-col {
+  border-left-color: #2a3040;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, #262b3a 47px, #262b3a 48px);
+}
+[data-theme="dark"] .nav-arrows a { background: #1f2432; border-color: #333a4a; color: #e5e7eb; }
+[data-theme="dark"] .nav-arrows a:hover { background: #262c3c; }
+[data-theme="dark"] .nav-arrows strong { color: #f3f4f6; }
+[data-theme="dark"] .clear { color: #f9a8d4; }
+[data-theme="dark"] .month-cell .count { background: #3b1229; color: #f9a8d4; }
+
+/* ---------- Schedule reports ---------- */
+[data-theme="dark"] .group { border-color: #2a3040; }
+[data-theme="dark"] .group-title { background: #2a1420; color: #f9a8d4; border-bottom-color: #4c1d35; }
+[data-theme="dark"] .report-org,
+[data-theme="dark"] .report-line,
+[data-theme="dark"] .report-note,
+[data-theme="dark"] .group-pick { color: #9ca3af; }
+[data-theme="dark"] .prog-chip { background: #3b1229; color: #f9a8d4; }
+[data-theme="dark"] .badge-incomplete { background: #3a2a0d; color: #fbbf24; }
+[data-theme="dark"] .badge-complete { background: #0f2a20; color: #6ee7b7; }
+
+/* ---------- Admin, programs, approvals ---------- */
+[data-theme="dark"] .subject-card:hover { background: #1f2432; border-color: #7a1e47; }
+[data-theme="dark"] .subject-card:has(input:checked) { background: #2a1420; border-color: #db2777; }
+[data-theme="dark"] .subject-card-copy strong { color: #f9a8d4; }
+[data-theme="dark"] .subject-card-copy span { color: #d1d5db; }
+[data-theme="dark"] .subject-empty { color: #9ca3af; border-color: #333a4a; }
+[data-theme="dark"] .prog-code { background: #3b1229; color: #f9a8d4; }
+[data-theme="dark"] .chip { background: #2a1420; color: #f9a8d4; border-color: #7a1e47; }
+[data-theme="dark"] .chip button { color: #f9a8d4; }
+[data-theme="dark"] .prog-foot { border-top-color: #262b3a; }
+[data-theme="dark"] .who strong { color: #f3f4f6; }
+[data-theme="dark"] .who small { color: #9ca3af; }
+[data-theme="dark"] .alert code { background: #11151f; border-color: #333a4a; color: #f3f4f6; }
+[data-theme="dark"] .schedule-preview summary { color: #f9a8d4; }
+[data-theme="dark"] .schedule-preview table { border-color: #2a3040; }
+[data-theme="dark"] .tag.available { background: #0f2a20; color: #6ee7b7; }
+[data-theme="dark"] .tag.maintenance { background: #3a210d; color: #fdba74; }
+[data-theme="dark"] .status.pending { background: #3a2a0d; color: #fbbf24; }
+[data-theme="dark"] .status.approved { background: #0f2a20; color: #6ee7b7; }
+[data-theme="dark"] .status.rejected { background: #3a1212; color: #fca5a5; }
+[data-theme="dark"] .btn-approve { background: #be185d; color: #fff; }

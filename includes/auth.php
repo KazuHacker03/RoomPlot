@@ -15,10 +15,14 @@ function schedule_status_label($status) {
 
 // Schedule Approvals counts sections, not individual class rows.
 function pending_section_count($pdo) {
-    return (int)$pdo->query(
-        "SELECT COUNT(DISTINCT CONCAT(program, '|', year_level, '|', section))
-         FROM room_schedules WHERE status = 'submitted'"
-    )->fetchColumn();
+    $scope = schedule_scope($pdo);
+    $st = $pdo->prepare(
+        "SELECT COUNT(DISTINCT CONCAT(s.program, '|', s.year_level, '|', s.section))
+         FROM room_schedules s
+         WHERE s.status = 'submitted' AND (" . $scope['where'] . ')'
+    );
+    $st->execute($scope['params']);
+    return (int)$st->fetchColumn();
 }
 
 // Room rows with the same live status used by the dashboard and availability pages.
@@ -154,6 +158,27 @@ function is_admin($pdo) {
     return $u !== null && $u['role'] === 'Administrator';
 }
 
+// Deans run their own school and may view its programs, professors, and subjects.
+function is_dean($pdo) {
+    $u = current_user($pdo);
+    return $u !== null && $u['role'] === 'Dean';
+}
+
+function can_approve_schedules($pdo) {
+    return is_admin($pdo) || is_dean($pdo);
+}
+
+// Programs visible to the signed-in user (all for Admin; school-scoped for Dean).
+function scoped_programs($pdo) {
+    $u = current_user($pdo);
+    if ($u !== null && $u['role'] === 'Dean' && !empty($u['school_code'])) {
+        $st = $pdo->prepare('SELECT code FROM programs WHERE school_code = ? ORDER BY code');
+        $st->execute([$u['school_code']]);
+        return $st->fetchAll(PDO::FETCH_COLUMN);
+    }
+    return $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
+}
+
 // Admins and Editors can edit
 function can_edit($pdo) {
     $u = current_user($pdo);
@@ -209,6 +234,51 @@ function schedule_scope($pdo) {
     return ['where' => '1 = 1', 'params' => []];
 }
 
+// Program codes the signed-in user is allowed to see in program dropdowns.
+// Admins see all; Deans see their school; Chairs see their own program.
+function visible_programs($pdo) {
+    $u = current_user($pdo);
+    if ($u === null) {
+        return [];
+    }
+
+    if ($u['role'] === 'Dean' && !empty($u['school_code'])) {
+        $st = $pdo->prepare('SELECT code FROM programs WHERE school_code = ? ORDER BY code');
+        $st->execute([$u['school_code']]);
+        return $st->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    if ($u['role'] === 'Program Chair') {
+        $st = $pdo->prepare('SELECT code FROM programs WHERE chair = ? ORDER BY code');
+        $st->execute([$u['full_name']]);
+        $codes = $st->fetchAll(PDO::FETCH_COLUMN);
+        if ($codes) {
+            return $codes;
+        }
+        // Same fallback used by schedule_scope(): the chair's school.
+        if (!empty($u['school_code'])) {
+            $st = $pdo->prepare('SELECT code FROM programs WHERE school_code = ? ORDER BY code');
+            $st->execute([$u['school_code']]);
+            return $st->fetchAll(PDO::FETCH_COLUMN);
+        }
+        return [];
+    }
+
+    return $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
+}
+
+// Admins and Deans may open the school pages; Deans are view-only.
+function require_admin_or_dean($pdo) {
+    if (!isset($_SESSION['user'])) {
+        header('Location: index.php');
+        exit;
+    }
+    if (!is_admin($pdo) && !is_dean($pdo)) {
+        http_response_code(403);
+        die('Only administrators and deans can access this page. <a href="dashboard.php">Back to dashboard</a>');
+    }
+}
+
 // Add at the top of pages only admins may enter
 function require_admin($pdo) {
     if (!isset($_SESSION['user'])) {
@@ -218,6 +288,18 @@ function require_admin($pdo) {
     if (!is_admin($pdo)) {
         http_response_code(403);
         die('Only administrators can access this page. <a href="dashboard.php">Back to dashboard</a>');
+    }
+}
+
+// Add at the top of pages admins and deans may enter
+function require_schedule_approver($pdo) {
+    if (!isset($_SESSION['user'])) {
+        header('Location: index.php');
+        exit;
+    }
+    if (!can_approve_schedules($pdo)) {
+        http_response_code(403);
+        die('Only administrators and deans can access this page. <a href="dashboard.php">Back to dashboard</a>');
     }
 }
 
@@ -232,4 +314,29 @@ if (session_status() === PHP_SESSION_ACTIVE && isset($_SESSION['user'])) {
             exit;
         }
     }
+}
+
+// Ensure subjects.subject_type and subjects.hours exist (idempotent).
+function ensure_subject_columns($pdo) {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+
+    $hasType = $pdo->query("SHOW COLUMNS FROM subjects LIKE 'subject_type'")->fetch();
+    if (!$hasType) {
+        $pdo->exec("ALTER TABLE subjects ADD COLUMN subject_type ENUM('major','minor') NOT NULL DEFAULT 'minor' AFTER units");
+        $pdo->exec("UPDATE subjects SET subject_type = IF(program_code IS NOT NULL AND program_code <> '', 'major', 'minor')");
+    }
+
+    $hasHours = $pdo->query("SHOW COLUMNS FROM subjects LIKE 'hours'")->fetch();
+    if (!$hasHours) {
+        $pdo->exec("ALTER TABLE subjects ADD COLUMN hours DECIMAL(4,1) NOT NULL DEFAULT 3.0 AFTER subject_type");
+        $pdo->exec("UPDATE subjects SET hours = IF(subject_type = 'major', 5.0, 3.0)");
+    }
+}
+
+function format_subject_hours($hours) {
+    $h = (float)$hours;
+    $label = (floor($h) == $h) ? (string)(int)$h : rtrim(rtrim(number_format($h, 1, '.', ''), '0'), '.');
+    return $label . ' hr' . ($h == 1.0 ? '' : 's');
 }

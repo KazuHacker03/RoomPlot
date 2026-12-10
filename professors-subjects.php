@@ -3,13 +3,17 @@ session_start();
 require __DIR__ . '/database/db.php';
 require __DIR__ . '/includes/auth.php';
 
-require_admin($pdo);
+require_admin_or_dean($pdo);
+ensure_subject_columns($pdo);
+
+$me = current_user($pdo);
+$isDean = $me && $me['role'] === 'Dean';
 
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
 }
 
-$programCodes = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
+$programCodes = visible_programs($pdo);
 
 function ps_flash($msg, $type) {
     $_SESSION['ps_msg']  = $msg;
@@ -31,6 +35,12 @@ function ps_sync_subjects($pdo, $profId, array $ids) {
 // ---------- POST ----------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $redirectTab = (($_POST['tab'] ?? '') === 'subjects') ? 'subjects' : 'professors';
+
+    if ($isDean) {
+        ps_flash('Deans can view this page but cannot make changes.', 'error');
+        header('Location: professors-subjects.php?tab=' . $redirectTab);
+        exit;
+    }
 
     if (!hash_equals($_SESSION['csrf'], $_POST['csrf'] ?? '')) {
         ps_flash('Invalid request. Please try again.', 'error');
@@ -111,11 +121,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // ----- Subjects -----
         if ($act === 'save_subj') {
-            $id      = (int)($_POST['id'] ?? 0);
-            $code    = strtoupper(trim($_POST['code'] ?? ''));
-            $title   = trim($_POST['title'] ?? '');
-            $units   = (int)($_POST['units'] ?? 0);
-            $program = trim($_POST['program_code'] ?? '');
+            $id          = (int)($_POST['id'] ?? 0);
+            $code        = strtoupper(trim($_POST['code'] ?? ''));
+            $title       = trim($_POST['title'] ?? '');
+            $units       = (int)($_POST['units'] ?? 0);
+            $subjectType = ($_POST['subject_type'] ?? 'minor') === 'major' ? 'major' : 'minor';
+            $hours       = round((float)($_POST['hours'] ?? ($subjectType === 'major' ? 5 : 3)), 1);
+            $program     = $subjectType === 'major' ? trim($_POST['program_code'] ?? '') : '';
 
             $err = '';
             if ($code === '' || strlen($code) > 30) {
@@ -124,8 +136,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $err = 'Enter the subject title.';
             } elseif ($units < 1 || $units > 6) {
                 $err = 'Units must be between 1 and 6.';
-            } elseif ($program !== '' && !in_array($program, $programCodes, true)) {
-                $err = 'Select a valid program.';
+            } elseif ($hours < 0.5 || $hours > 12) {
+                $err = 'Hours must be between 0.5 and 12.';
+            } elseif ($subjectType === 'major' && ($program === '' || !in_array($program, $programCodes, true))) {
+                $err = 'Select a valid program for a major subject.';
             } else {
                 $dup = $pdo->prepare('SELECT id FROM subjects WHERE code = ? AND id <> ?');
                 $dup->execute([$code, $id]);
@@ -135,14 +149,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($err !== '') {
                 ps_flash($err, 'error');
             } elseif ($id > 0) {
-                $pdo->prepare('UPDATE subjects SET code = ?, title = ?, units = ?, program_code = ? WHERE id = ?')
-                    ->execute([$code, $title, $units, $program ?: null, $id]);
-                audit_log($pdo, 'subject_updated', "Program: $program, Units: $units", $code);
+                $pdo->prepare('UPDATE subjects SET code = ?, title = ?, units = ?, subject_type = ?, hours = ?, program_code = ? WHERE id = ?')
+                    ->execute([$code, $title, $units, $subjectType, $hours, $program ?: null, $id]);
+                audit_log($pdo, 'subject_updated', "Type: $subjectType, Program: " . ($program ?: 'All') . ", Hours: $hours, Units: $units", $code);
                 ps_flash('Subject updated.', 'success');
             } else {
-                $pdo->prepare('INSERT INTO subjects (code, title, units, program_code) VALUES (?, ?, ?, ?)')
-                    ->execute([$code, $title, $units, $program ?: null]);
-                audit_log($pdo, 'subject_created', "Program: $program, Units: $units", $code);
+                $pdo->prepare('INSERT INTO subjects (code, title, units, subject_type, hours, program_code) VALUES (?, ?, ?, ?, ?, ?)')
+                    ->execute([$code, $title, $units, $subjectType, $hours, $program ?: null]);
+                audit_log($pdo, 'subject_created', "Type: $subjectType, Program: " . ($program ?: 'All') . ", Hours: $hours, Units: $units", $code);
                 ps_flash('Subject added.', 'success');
             }
             $redirectTab = 'subjects';
@@ -172,23 +186,133 @@ unset($_SESSION['ps_msg'], $_SESSION['ps_type']);
 
 // ---------- Data ----------
 $tab    = (($_GET['tab'] ?? '') === 'subjects') ? 'subjects' : 'professors';
-$editId = (int)($_GET['edit'] ?? 0);
+$editId = $isDean ? 0 : (int)($_GET['edit'] ?? 0);
 
-$profs = $pdo->query(
-    'SELECT p.*,
-            (SELECT COUNT(*) FROM room_schedules s WHERE s.professor = p.name) AS cnt,
-            (SELECT GROUP_CONCAT(sub.code ORDER BY sub.code SEPARATOR \', \')
-             FROM professor_subjects ps
-             JOIN subjects sub ON sub.id = ps.subject_id
-             WHERE ps.professor_id = p.id) AS subject_list
-     FROM professors p ORDER BY p.name'
-)->fetchAll();
+if ($isDean) {
+    if ($programCodes) {
+        $in = implode(',', array_fill(0, count($programCodes), '?'));
+        $st = $pdo->prepare(
+            "SELECT p.*,
+                    (SELECT COUNT(*) FROM room_schedules s WHERE s.professor = p.name) AS cnt,
+                    (SELECT GROUP_CONCAT(sub.code ORDER BY sub.code SEPARATOR ', ')
+                     FROM professor_subjects ps
+                     JOIN subjects sub ON sub.id = ps.subject_id
+                     WHERE ps.professor_id = p.id) AS subject_list
+             FROM professors p
+             WHERE p.department IN ($in)
+             ORDER BY p.name"
+        );
+        $st->execute($programCodes);
+        $profs = $st->fetchAll();
+    } else {
+        $profs = [];
+    }
+} else {
+    $profs = $pdo->query(
+        'SELECT p.*,
+                (SELECT COUNT(*) FROM room_schedules s WHERE s.professor = p.name) AS cnt,
+                (SELECT GROUP_CONCAT(sub.code ORDER BY sub.code SEPARATOR \', \')
+                 FROM professor_subjects ps
+                 JOIN subjects sub ON sub.id = ps.subject_id
+                 WHERE ps.professor_id = p.id) AS subject_list
+         FROM professors p ORDER BY p.name'
+    )->fetchAll();
+}
 
-$subjects = $pdo->query(
-    'SELECT s.*, p.name AS program_name, p.school_code
-     FROM subjects s LEFT JOIN programs p ON p.code = s.program_code
-     ORDER BY s.code'
-)->fetchAll();
+// Name lookup for the professor form: pick a known name and fill email/program.
+$profAuto = [];
+$autoSubj = [];
+foreach ($pdo->query('SELECT professor_id, subject_id FROM professor_subjects') as $r) {
+    $autoSubj[(int)$r['professor_id']][] = (int)$r['subject_id'];
+}
+foreach ($pdo->query('SELECT id, name, email, department FROM professors ORDER BY name') as $r) {
+    $profAuto[$r['name']] = [
+        'id'         => (int)$r['id'],
+        'email'      => $r['email'],
+        'department' => $r['department'],
+        'subjects'   => $autoSubj[(int)$r['id']] ?? [],
+    ];
+}
+// Approved accounts not in the professor list yet (email/program come from the request).
+foreach ($pdo->query("SELECT full_name, email, department FROM access_requests WHERE status = 'approved' ORDER BY id") as $r) {
+    if (!isset($profAuto[$r['full_name']])) {
+        $profAuto[$r['full_name']] = ['id' => 0, 'email' => $r['email'], 'department' => $r['department'], 'subjects' => []];
+    } else {
+        if ($profAuto[$r['full_name']]['email'] === '') {
+            $profAuto[$r['full_name']]['email'] = $r['email'];
+        }
+        if ($profAuto[$r['full_name']]['department'] === '') {
+            $profAuto[$r['full_name']]['department'] = $r['department'];
+        }
+    }
+}
+foreach ($pdo->query("SELECT full_name, email FROM users WHERE role IN ('Professor', 'Program Chair')") as $r) {
+    if (isset($profAuto[$r['full_name']]) && $profAuto[$r['full_name']]['email'] === '') {
+        $profAuto[$r['full_name']]['email'] = $r['email'];
+    }
+}
+
+if ($isDean) {
+    $st = $pdo->prepare(
+        'SELECT s.*, p.name AS program_name, p.school_code
+         FROM subjects s LEFT JOIN programs p ON p.code = s.program_code
+         WHERE (p.school_code = ? OR s.program_code IS NULL)
+         ORDER BY s.code'
+    );
+    $st->execute([$me['school_code']]);
+    $allSubjects = $st->fetchAll();
+} else {
+    $allSubjects = $pdo->query(
+        'SELECT s.*, p.name AS program_name, p.school_code
+         FROM subjects s LEFT JOIN programs p ON p.code = s.program_code
+         ORDER BY s.code'
+    )->fetchAll();
+}
+
+// Program chairs, so the dean can see which professors lead a program.
+$chairMap = [];
+$chairSql = "SELECT code, chair FROM programs WHERE chair <> ''";
+if ($isDean) {
+    $st = $pdo->prepare($chairSql . ' AND school_code = ?');
+    $st->execute([$me['school_code']]);
+} else {
+    $st = $pdo->query($chairSql);
+}
+foreach ($st->fetchAll() as $c) {
+    $chairMap[$c['chair']] = $c['code'];
+}
+
+// Subject filters (Subjects tab)
+$fSubjQ    = trim($_GET['q'] ?? '');
+$fSubjType = in_array($_GET['stype'] ?? '', ['major', 'minor'], true) ? $_GET['stype'] : '';
+$fSubjProg = in_array($_GET['sprog'] ?? '', $programCodes, true) ? $_GET['sprog'] : '';
+
+$subjWhere = [];
+$subjParams = [];
+if ($fSubjQ !== '') {
+    $subjWhere[] = '(s.code LIKE ? OR s.title LIKE ?)';
+    $like = '%' . $fSubjQ . '%';
+    array_push($subjParams, $like, $like);
+}
+if ($fSubjType !== '') {
+    $subjWhere[] = 's.subject_type = ?';
+    $subjParams[] = $fSubjType;
+}
+if ($fSubjProg !== '') {
+    $subjWhere[] = '(s.program_code = ? OR s.subject_type = \'minor\')';
+    $subjParams[] = $fSubjProg;
+}
+if ($isDean) {
+    $subjWhere[] = '(p.school_code = ? OR s.program_code IS NULL)';
+    $subjParams[] = $me['school_code'];
+}
+$subjSql = 'SELECT s.*, p.name AS program_name, p.school_code
+            FROM subjects s LEFT JOIN programs p ON p.code = s.program_code'
+         . ($subjWhere ? ' WHERE ' . implode(' AND ', $subjWhere) : '')
+         . ' ORDER BY s.code';
+$subjSt = $pdo->prepare($subjSql);
+$subjSt->execute($subjParams);
+$subjects = $subjSt->fetchAll();
 
 $editProf = null;
 $editProfSubjects = [];
@@ -211,7 +335,7 @@ if ($editId > 0 && $tab === 'subjects') {
 }
 
 $pf = $editProf ?: ['id' => 0, 'name' => '', 'email' => '', 'department' => ''];
-$sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'program_code' => ''];
+$sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'subject_type' => 'major', 'hours' => 5, 'program_code' => ''];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -239,9 +363,11 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
         <div>
             <div class="eyebrow">Campus room scheduling</div>
             <h1>Professors &amp; Subjects</h1>
-            <p>Manage the list of professors and subjects.</p>
+            <p><?= $isDean ? 'View professors, program chairs, and subjects under ' . htmlspecialchars($me['school_code']) . '.' : 'Manage the list of professors and subjects.' ?></p>
         </div>
+        <?php if (!$isDean): ?>
         <a href="#pForm" class="btn btn-primary"><?= $tab === 'subjects' ? '+ Add subject' : '+ Add professor' ?></a>
+        <?php endif; ?>
     </div>
 
     <?php if ($msg): ?>
@@ -253,22 +379,23 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
             Professors <span class="count"><?= count($profs) ?></span>
         </a>
         <a href="?tab=subjects" class="<?= $tab === 'subjects' ? 'active' : '' ?>">
-            Subjects <span class="count"><?= count($subjects) ?></span>
+            Subjects <span class="count"><?= count($allSubjects) ?></span>
         </a>
     </div>
 
 <?php if ($tab === 'professors'): ?>
 
+    <?php if (!$isDean): ?>
     <section class="card" id="pForm">
         <div class="card-head">
             <div>
-                <div class="card-title"><?= $editProf ? 'Edit professor' : 'Add professor' ?></div>
-                <div class="card-sub">Changing the name also updates it in existing classes.</div>
+                <div class="card-title" id="profFormTitle"><?= $editProf ? 'Edit professor' : 'Add professor' ?></div>
+                <div class="card-sub" id="profFormHint">Changing the name also updates it in existing classes.</div>
             </div>
             <?php if ($editProf): ?><a class="btn btn-sm" href="?tab=professors">Cancel edit</a><?php endif; ?>
         </div>
 
-        <form method="post" action="professors-subjects.php" class="form-grid">
+        <form method="post" action="professors-subjects.php" class="form-grid" id="profForm">
             <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
             <input type="hidden" name="action" value="save_prof">
             <input type="hidden" name="tab" value="professors">
@@ -276,15 +403,21 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
 
             <div>
                 <label>Full name</label>
-                <input type="text" name="name" value="<?= htmlspecialchars($pf['name']) ?>" placeholder="e.g. Dr. Reyes" required>
+                <input type="text" name="name" id="profName" list="profNameList" autocomplete="off"
+                       value="<?= htmlspecialchars($pf['name']) ?>" placeholder="e.g. Dr. Reyes" required>
+                <datalist id="profNameList">
+                    <?php foreach (array_keys($profAuto) as $pn): ?>
+                        <option value="<?= htmlspecialchars($pn) ?>"></option>
+                    <?php endforeach; ?>
+                </datalist>
             </div>
             <div>
                 <label>Email</label>
-                <input type="email" name="email" value="<?= htmlspecialchars($pf['email']) ?>" placeholder="optional">
+                <input type="email" name="email" id="profEmail" value="<?= htmlspecialchars($pf['email']) ?>" placeholder="optional">
             </div>
             <div>
                 <label>Program</label>
-                <select name="department">
+                <select name="department" id="profDept">
                     <option value="">No program</option>
                     <?php foreach ($programCodes as $pc): ?>
                         <option value="<?= htmlspecialchars($pc) ?>" <?= $pf['department'] === $pc ? 'selected' : '' ?>>
@@ -294,32 +427,38 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
                 </select>
             </div>
             <div class="full">
-                <label>Subjects handled <span class="subject-help">Select all subjects assigned to this professor.</span></label>
-                <div class="subject-picks">
-                    <?php foreach ($subjects as $s): ?>
-                        <label class="subject-card">
+                <div class="subject-picks" id="profSubjectPicks">
+                    <?php foreach ($allSubjects as $s):
+                        $isMinor = ($s['subject_type'] ?? 'minor') === 'minor';
+                        $progLabel = $isMinor ? 'All programs' : ($s['program_code'] ?: 'No program');
+                    ?>
+                        <label class="subject-card"
+                               data-code="<?= htmlspecialchars(strtolower($s['code'] . ' ' . $s['title'])) ?>"
+                               data-type="<?= htmlspecialchars($s['subject_type'] ?? 'minor') ?>"
+                               data-prog="<?= htmlspecialchars($s['program_code'] ?? '') ?>">
                             <input type="checkbox" name="subject_ids[]" value="<?= (int)$s['id'] ?>"
                                    <?= in_array((int)$s['id'], $editProfSubjects, true) ? 'checked' : '' ?>>
                             <span class="subject-card-check" aria-hidden="true">✓</span>
                             <span class="subject-card-copy">
                                 <strong><?= htmlspecialchars($s['code']) ?></strong>
                                 <span><?= htmlspecialchars($s['title']) ?></span>
-                                <small><?= htmlspecialchars(($s['program_code'] ?: 'No program') . ' · ' . (int)$s['units'] . ' units') ?></small>
+                                <small><?= htmlspecialchars(($isMinor ? 'Minor' : 'Major') . ' · ' . $progLabel . ' · ' . format_subject_hours($s['hours'] ?? 3)) ?></small>
                             </span>
                         </label>
                     <?php endforeach; ?>
-                    <?php if (empty($subjects)): ?>
+                    <?php if (empty($allSubjects)): ?>
                         <p class="subject-empty">No subjects available. Add subjects in the Subjects tab first.</p>
                     <?php endif; ?>
                 </div>
             </div>
             <div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">
+                <button type="submit" class="btn btn-primary" id="profSubmit" style="width:100%;">
                     <?= $editProf ? 'Save changes' : '+ Add professor' ?>
                 </button>
             </div>
         </form>
     </section>
+    <?php endif; ?>
 
     <section class="card" style="padding:0;">
         <table>
@@ -330,20 +469,26 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
                     <th>Program</th>
                     <th>Subjects</th>
                     <th>Schedules</th>
-                    <th class="text-right">Actions</th>
+                    <?php if (!$isDean): ?><th class="text-right">Actions</th><?php endif; ?>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($profs)): ?>
-                    <tr><td colspan="6" class="empty">No professors yet.</td></tr>
+                    <tr><td colspan="<?= $isDean ? 5 : 6 ?>" class="empty">No professors yet.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($profs as $p): ?>
                     <tr>
-                        <td><strong><?= htmlspecialchars($p['name']) ?></strong></td>
+                        <td>
+                            <strong><?= htmlspecialchars($p['name']) ?></strong>
+                            <?php if (isset($chairMap[$p['name']])): ?>
+                                <span class="tag submitted">Chair · <?= htmlspecialchars($chairMap[$p['name']]) ?></span>
+                            <?php endif; ?>
+                        </td>
                         <td><?= htmlspecialchars($p['email'] ?: '—') ?></td>
                         <td><?= htmlspecialchars($p['department'] ?: '—') ?></td>
                         <td><?= htmlspecialchars($p['subject_list'] ?: '—') ?></td>
                         <td><?= (int)$p['cnt'] ?> schedule<?= (int)$p['cnt'] === 1 ? '' : 's' ?></td>
+                        <?php if (!$isDean): ?>
                         <td class="text-right">
                             <div class="actions">
                                 <a class="btn btn-sm" href="?tab=professors&edit=<?= (int)$p['id'] ?>#pForm">Edit ↗</a>
@@ -357,6 +502,7 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
                                 </form>
                             </div>
                         </td>
+                        <?php endif; ?>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -365,6 +511,7 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
 
 <?php else: ?>
 
+    <?php if (!$isDean): ?>
     <section class="card" id="pForm">
         <div class="card-head">
             <div>
@@ -374,7 +521,7 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
             <?php if ($editSubj): ?><a class="btn btn-sm" href="?tab=subjects">Cancel edit</a><?php endif; ?>
         </div>
 
-        <form method="post" action="professors-subjects.php" class="form-grid">
+        <form method="post" action="professors-subjects.php" class="form-grid" id="subjectForm" data-is-edit="<?= $editSubj ? '1' : '0' ?>">
             <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
             <input type="hidden" name="action" value="save_subj">
             <input type="hidden" name="tab" value="subjects">
@@ -384,20 +531,32 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
                 <label>Subject code</label>
                 <input type="text" name="code" maxlength="30" value="<?= htmlspecialchars($sf['code']) ?>" placeholder="e.g. CS101" required>
             </div>
-            <div class="full">
-                <label>Subject title</label>
-                <input type="text" name="title" value="<?= htmlspecialchars($sf['title']) ?>" placeholder="e.g. Introduction to Computing" required>
+            <div>
+                <label>Type</label>
+                <select name="subject_type" id="subjType">
+                    <option value="major" <?= ($sf['subject_type'] ?? 'major') === 'major' ? 'selected' : '' ?>>Major (5 hrs · Program only)</option>
+                    <option value="minor" <?= ($sf['subject_type'] ?? 'major') === 'minor' ? 'selected' : '' ?>>Minor (3 hrs · All programs)</option>
+                </select>
+            </div>
+            <div>
+                <label>Hours</label>
+                <input type="number" name="hours" id="subjHours" step="0.5" min="0.5" max="12"
+                       value="<?= htmlspecialchars((string)(float)($sf['hours'] ?? 5)) ?>" required>
             </div>
             <div>
                 <label>Units</label>
                 <input type="number" name="units" min="1" max="6" value="<?= (int)$sf['units'] ?>" required>
             </div>
+            <div class="full">
+                <label>Subject title</label>
+                <input type="text" name="title" value="<?= htmlspecialchars($sf['title']) ?>" placeholder="e.g. Introduction to Computing" required>
+            </div>
             <div>
                 <label>Program</label>
-                <select name="program_code">
-                    <option value="">No program</option>
+                <select name="program_code" id="subjProg" <?= ($sf['subject_type'] ?? 'major') === 'minor' ? 'disabled' : 'required' ?>>
+                    <option value="">Select program</option>
                     <?php foreach ($programCodes as $pc): ?>
-                        <option value="<?= htmlspecialchars($pc) ?>" <?= $sf['program_code'] === $pc ? 'selected' : '' ?>>
+                        <option value="<?= htmlspecialchars($pc) ?>" <?= ($sf['program_code'] ?? '') === $pc ? 'selected' : '' ?>>
                             <?= htmlspecialchars($pc) ?>
                         </option>
                     <?php endforeach; ?>
@@ -410,6 +569,44 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
             </div>
         </form>
     </section>
+    <?php endif; ?>
+
+    <section class="card" style="padding:14px 18px;">
+        <form method="get" class="filters">
+            <input type="hidden" name="tab" value="subjects">
+            <div>
+                <label>Search</label>
+                <input type="text" name="q" value="<?= htmlspecialchars($fSubjQ) ?>" placeholder="Code or title..." style="min-width:200px;">
+            </div>
+            <div>
+                <label>Type</label>
+                <select name="stype" data-autosubmit>
+                    <option value="">All types</option>
+                    <option value="major" <?= $fSubjType === 'major' ? 'selected' : '' ?>>Major</option>
+                    <option value="minor" <?= $fSubjType === 'minor' ? 'selected' : '' ?>>Minor</option>
+                </select>
+            </div>
+            <div>
+                <label>Program</label>
+                <select name="sprog" data-autosubmit>
+                    <option value="">All programs</option>
+                    <?php foreach ($programCodes as $pc): ?>
+                        <option value="<?= htmlspecialchars($pc) ?>" <?= $fSubjProg === $pc ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($pc) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
+                <button type="submit" class="btn btn-primary">Filter</button>
+            </div>
+            <?php if ($fSubjQ !== '' || $fSubjType !== '' || $fSubjProg !== ''): ?>
+                <div>
+                    <a href="?tab=subjects" class="btn">Clear</a>
+                </div>
+            <?php endif; ?>
+        </form>
+    </section>
 
     <section class="card" style="padding:0;">
         <table>
@@ -417,26 +614,41 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
                 <tr>
                     <th>Code</th>
                     <th>Title</th>
+                    <th>Type</th>
                     <th>Program</th>
+                    <th>Hours</th>
                     <th>Units</th>
-                    <th class="text-right">Actions</th>
+                    <?php if (!$isDean): ?><th class="text-right">Actions</th><?php endif; ?>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($subjects)): ?>
-                    <tr><td colspan="5" class="empty">No subjects yet.</td></tr>
+                    <tr><td colspan="<?= $isDean ? 6 : 7 ?>" class="empty">No subjects match your filter.</td></tr>
                 <?php endif; ?>
-                <?php foreach ($subjects as $s): ?>
+                <?php foreach ($subjects as $s):
+                    $isMinor = ($s['subject_type'] ?? 'minor') === 'minor';
+                ?>
                     <tr>
                         <td><strong><?= htmlspecialchars($s['code']) ?></strong></td>
                         <td><?= htmlspecialchars($s['title']) ?></td>
                         <td>
-                            <?= htmlspecialchars($s['program_code'] ?: '—') ?>
-                            <?php if (!empty($s['school_code'])): ?>
-                                <span class="muted">· <?= htmlspecialchars($s['school_code']) ?></span>
+                            <span class="tag <?= $isMinor ? 'available' : 'submitted' ?>">
+                                <?= $isMinor ? 'Minor' : 'Major' ?>
+                            </span>
+                        </td>
+                        <td>
+                            <?php if ($isMinor): ?>
+                                <span class="muted">All programs</span>
+                            <?php else: ?>
+                                <?= htmlspecialchars($s['program_code'] ?: '—') ?>
+                                <?php if (!empty($s['school_code'])): ?>
+                                    <span class="muted">· <?= htmlspecialchars($s['school_code']) ?></span>
+                                <?php endif; ?>
                             <?php endif; ?>
                         </td>
+                        <td><?= htmlspecialchars(format_subject_hours($s['hours'] ?? 3)) ?></td>
                         <td><?= (int)$s['units'] ?></td>
+                        <?php if (!$isDean): ?>
                         <td class="text-right">
                             <div class="actions">
                                 <a class="btn btn-sm" href="?tab=subjects&edit=<?= (int)$s['id'] ?>#pForm">Edit ↗</a>
@@ -450,6 +662,7 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
                                 </form>
                             </div>
                         </td>
+                        <?php endif; ?>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -459,12 +672,127 @@ $sf = $editSubj ?: ['id' => 0, 'code' => '', 'title' => '', 'units' => 3, 'progr
 <?php endif; ?>
 
     <div class="footer">
-        <span>Professors with classes cannot be deleted.</span>
+        <span><?= $isDean ? 'View only. Ask the administrator to make changes.' : 'Professors with classes cannot be deleted.' ?></span>
         <span>Database connected · v1.0</span>
     </div>
 
 </main>
 
 <script src="script/app.js" defer></script>
+<script>
+(function () {
+    // Subject form: Major (5 hrs, program required) vs Minor (3 hrs, all programs)
+    var typeSel = document.getElementById('subjType');
+    var hoursInp = document.getElementById('subjHours');
+    var progSel = document.getElementById('subjProg');
+    var subjForm = document.getElementById('subjectForm');
+    if (typeSel && hoursInp && progSel && subjForm) {
+        var isEdit = subjForm.dataset.isEdit === '1';
+        var hoursDirty = false;
+        hoursInp.addEventListener('input', function () { hoursDirty = true; });
+        function syncSubjectFields(fromChange) {
+            var isMajor = typeSel.value === 'major';
+            progSel.disabled = !isMajor;
+            progSel.required = isMajor;
+            if (!isMajor) progSel.value = '';
+            if (fromChange && !isEdit && !hoursDirty) {
+                hoursInp.value = isMajor ? '5' : '3';
+            }
+        }
+        typeSel.addEventListener('change', function () { syncSubjectFields(true); });
+        syncSubjectFields(false);
+    }
+
+    // Professor tab: pick a known name, then fill email/program and filter subjects.
+    var profForm = document.getElementById('profForm');
+    if (profForm) {
+        var profAuto = <?= json_encode($profAuto, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        var nameInp = document.getElementById('profName');
+        var emailInp = document.getElementById('profEmail');
+        var deptSel = document.getElementById('profDept');
+        var idInp = profForm.querySelector('input[name="id"]');
+        var titleEl = document.getElementById('profFormTitle');
+        var hintEl = document.getElementById('profFormHint');
+        var submitEl = document.getElementById('profSubmit');
+        var picks = document.getElementById('profSubjectPicks');
+        var originalId = parseInt(idInp.value, 10) || 0;
+        var initialEmail = emailInp.value;
+        var initialDept = deptSel.value;
+        var boxes = Array.prototype.slice.call(picks.querySelectorAll('.subject-card input[type="checkbox"]'));
+        var initialChecks = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
+        var lastMatch = null;
+
+        function restoreChecks() {
+            boxes.forEach(function (b) { b.checked = initialChecks.indexOf(b.value) !== -1; });
+        }
+
+        function lookup(name) {
+            var key = name.trim().toLowerCase();
+            if (!key) return null;
+            var found = null;
+            Object.keys(profAuto).some(function (n) {
+                if (n.toLowerCase() === key) { found = profAuto[n]; return true; }
+                return false;
+            });
+            return found;
+        }
+
+        function filterSubjects() {
+            var prog = deptSel.value;
+            picks.querySelectorAll('.subject-card').forEach(function (card) {
+                var box = card.querySelector('input[type="checkbox"]');
+                var show = !prog || card.dataset.type === 'minor' || card.dataset.prog === prog || (box && box.checked);
+                card.style.display = show ? '' : 'none';
+            });
+        }
+
+        function setMode(id) {
+            var editing = id > 0;
+            idInp.value = id;
+            titleEl.textContent = editing ? 'Edit professor' : 'Add professor';
+            hintEl.textContent = editing
+                ? 'Saving updates this existing professor and their classes.'
+                : 'Changing the name also updates it in existing classes.';
+            submitEl.textContent = editing ? 'Save changes' : '+ Add professor';
+        }
+
+        function applyName() {
+            var m = lookup(nameInp.value);
+            if (!m) {
+                if (lastMatch !== null) {
+                    emailInp.value = initialEmail;
+                    deptSel.value = initialDept;
+                    restoreChecks();
+                    lastMatch = null;
+                }
+                setMode(originalId);
+                filterSubjects();
+                return;
+            }
+
+            emailInp.value = m.email || '';
+            deptSel.value = m.department || '';
+            setMode(m.id || 0);
+            lastMatch = m.id || 0;
+
+            if (m.id > 0) {
+                boxes.forEach(function (box) {
+                    box.checked = m.subjects.indexOf(parseInt(box.value, 10)) !== -1;
+                });
+            } else {
+                restoreChecks();
+            }
+            filterSubjects();
+        }
+
+        nameInp.addEventListener('input', applyName);
+        nameInp.addEventListener('change', applyName);
+        deptSel.addEventListener('change', filterSubjects);
+
+        // Edit form: show only subjects for the current program.
+        filterSubjects();
+    }
+})();
+</script>
 </body>
 </html>

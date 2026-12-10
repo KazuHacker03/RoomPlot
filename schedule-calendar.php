@@ -12,7 +12,7 @@ const DAY_START = 420;   // 7:00 AM in minutes
 const DAY_END   = 1200;  // 8:00 PM in minutes
 const PX_HOUR   = 48;    // height of one hour in pixels
 
-$programs = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
+$programs = visible_programs($pdo);
 $years    = ['1', '2', '3', '4'];
 $sections = ['A', 'B', 'C', 'D'];
 $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
@@ -84,8 +84,12 @@ if ($fSearch !== '') {
 }
 
 $scope = schedule_scope($pdo);
-$where[] = $scope['where'];
-$params = array_merge($params, $scope['params']);
+// A room timetable is shared: when one room is selected, show its full schedule
+// instead of limiting it to the viewer's own program or classes.
+if ($fRoom <= 0) {
+    $where[] = $scope['where'];
+    $params = array_merge($params, $scope['params']);
+}
 
 $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 

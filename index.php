@@ -28,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: ' . (!empty($user['must_change_password']) ? 'set-password.php' : 'dashboard.php'));
             exit;
         } else {
-            audit_log($pdo, 'login_failed', 'Invalid Employee ID or password', $employerId);
+            audit_log($pdo, 'login_failed', 'Invalid Employee ID or password', $employeeId);
             $error = 'Invalid Employee ID or password.';
         }
     }

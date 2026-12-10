@@ -3,7 +3,11 @@ session_start();
 require __DIR__ . '/database/db.php';
 require __DIR__ . '/includes/auth.php';
 
-require_admin($pdo);
+require_schedule_approver($pdo);
+
+$scope = schedule_scope($pdo);
+$programs = scoped_programs($pdo);
+$me = current_user($pdo);
 
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -43,14 +47,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!isset($rules[$act]) || $prog === '' || $yr === '' || $sec === '') {
             sa_flash('Incomplete request.', 'error');
+        } elseif (!in_array($prog, $programs, true)) {
+            sa_flash('You can only manage schedules for your own school\'s programs.', 'error');
         } else {
             [$from, $to, $okMsg] = $rules[$act];
 
             $st = $pdo->prepare(
-                'UPDATE room_schedules SET status = ?
-                 WHERE program = ? AND year_level = ? AND section = ? AND status = ?'
+                'UPDATE room_schedules s SET s.status = ?
+                 WHERE s.program = ? AND s.year_level = ? AND s.section = ? AND s.status = ?
+                   AND (' . $scope['where'] . ')'
             );
-            $st->execute([$to, $prog, $yr, $sec, $from]);
+            $st->execute(array_merge([$to, $prog, $yr, $sec, $from], $scope['params']));
 
             if ($st->rowCount() > 0) {
                 audit_log($pdo, 'schedule_' . $act, 'Status changed to ' . $to, $prog . ' ' . $yr . $sec);
@@ -72,17 +79,19 @@ unset($_SESSION['sa_msg'], $_SESSION['sa_type']);
 
 // ---------- Filters ----------
 $tab  = array_key_exists($_GET['tab'] ?? '', $tabStatus) || ($_GET['tab'] ?? '') === 'all' ? $_GET['tab'] : 'pending';
-$fProg = $_GET['prog'] ?? '';
+$fProg = in_array($_GET['prog'] ?? '', $programs, true) ? $_GET['prog'] : '';
 $fYear = $_GET['year'] ?? '';
 $fSec  = $_GET['sec'] ?? '';
 
-$programs = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
-
 // ---------- Counts (sections, not rows) ----------
-$counts = $pdo->query(
-    "SELECT status, COUNT(DISTINCT CONCAT(program, '|', year_level, '|', section)) AS c
-     FROM room_schedules GROUP BY status"
-)->fetchAll(PDO::FETCH_KEY_PAIR);
+$cntSt = $pdo->prepare(
+    "SELECT s.status, COUNT(DISTINCT CONCAT(s.program, '|', s.year_level, '|', s.section)) AS c
+     FROM room_schedules s
+     WHERE " . $scope['where'] . "
+     GROUP BY s.status"
+);
+$cntSt->execute($scope['params']);
+$counts = $cntSt->fetchAll(PDO::FETCH_KEY_PAIR);
 
 $cPending  = (int)($counts['submitted'] ?? 0);
 $cApproved = (int)($counts['approved'] ?? 0);
@@ -90,8 +99,8 @@ $cRejected = (int)($counts['rejected'] ?? 0);
 $cTotal    = $cPending + $cApproved + $cRejected;
 
 // ---------- Rows ----------
-$where  = [];
-$params = [];
+$where  = ['(' . $scope['where'] . ')'];
+$params = $scope['params'];
 if ($tab === 'all') {
     $where[] = "s.status <> 'pending'";
 } else {
@@ -148,7 +157,9 @@ foreach ($rows as $r) {
         <div>
             <div class="eyebrow">Campus room scheduling</div>
             <h1>Schedule Approvals</h1>
-            <p>Review and approve the timetables submitted by each section.</p>
+            <p>
+                Review and approve the timetables submitted by each section<?php if (is_dean($pdo) && !empty($me['school_code'])): ?> in <?= htmlspecialchars($me['school_code']) ?><?php endif; ?>.
+            </p>
         </div>
     </div>
 

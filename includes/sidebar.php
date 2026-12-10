@@ -14,6 +14,7 @@ $sbMe = $sbStmt->fetch() ?: [
 ];
 
 $sbIsAdmin  = ($sbMe['role'] ?? '') === 'Administrator';
+$sbIsDean   = ($sbMe['role'] ?? '') === 'Dean';
 $sbIsEditor = $sbIsAdmin || in_array($sbMe['access_level'] ?? '', ['admin', 'editor'], true);
 
 $sbName = $sbMe['full_name'] ?: $sbMe['email'];
@@ -60,7 +61,7 @@ $sbWorkspace = array_values(array_filter($sbWorkspaceAll, function ($item) use (
     return empty($item['editor']) || $sbIsEditor;
 }));
 
-// ---------- Management (Admin only) ----------
+// ---------- Management (Admin, plus Schedule Approvals for Dean) ----------
 $sbManage = [];
 if ($sbIsAdmin) {
     $pendingAccess = (int)$pdo->query("SELECT COUNT(*) FROM access_requests WHERE status = 'pending'")->fetchColumn();
@@ -75,6 +76,19 @@ if ($sbIsAdmin) {
         ['href' => 'schedule-approvals.php',  'label' => 'Schedule Approvals',    'icon' => 'check'],
         ['href' => 'audit-log.php',           'label' => 'Audit Log',             'icon' => 'shield'],
         ['href' => 'backup.php',              'label' => 'Backup & Export',       'icon' => 'report'],
+    ];
+} elseif ($sbIsDean) {
+    $sbManage = [
+        ['href' => 'schedule-approvals.php',  'label' => 'Schedule Approvals',    'icon' => 'check'],
+    ];
+}
+
+// ---------- School (Dean only) ----------
+$sbSchool = [];
+if (($sbMe['role'] ?? '') === 'Dean') {
+    $sbSchool = [
+        ['href' => 'programs-sections.php',   'label' => 'Programs & Sections',   'icon' => 'cap'],
+        ['href' => 'professors-subjects.php', 'label' => 'Professors & Subjects', 'icon' => 'users'],
     ];
 }
 
@@ -149,6 +163,18 @@ $sbAccount = [
             </a>
         <?php endforeach; ?>
     </nav>
+
+    <?php if (!empty($sbSchool)): ?>
+        <div class="sb-label">School</div>
+        <nav class="sb-nav">
+            <?php foreach ($sbSchool as $item): ?>
+                <a href="<?= $item['href'] ?>" class="<?= $sbCurrent === $item['href'] ? 'active' : '' ?>">
+                    <span class="sb-ico"><?= sbIcon($item['icon']) ?></span>
+                    <?= htmlspecialchars($item['label']) ?>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+    <?php endif; ?>
 
     <?php if (!empty($sbManage)): ?>
         <div class="sb-label">Management</div>

@@ -3,7 +3,10 @@ session_start();
 require __DIR__ . '/database/db.php';
 require __DIR__ . '/includes/auth.php';
 
-require_admin($pdo);
+require_admin_or_dean($pdo);
+
+$me = current_user($pdo);
+$isDean = $me && $me['role'] === 'Dean';
 
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -21,6 +24,11 @@ function pg_flash($msg, $type) {
 
 // ---------- POST ----------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if ($isDean) {
+        pg_flash('Deans can view programs and sections but cannot change them.', 'error');
+        header('Location: programs-sections.php');
+        exit;
+    }
     if (!hash_equals($_SESSION['csrf'], $_POST['csrf'] ?? '')) {
         pg_flash('Invalid request. Please try again.', 'error');
     } else {
@@ -162,13 +170,36 @@ $msgType = $_SESSION['pg_type'] ?? '';
 unset($_SESSION['pg_msg'], $_SESSION['pg_type']);
 
 // ---------- Data ----------
-$editId   = (int)($_GET['edit'] ?? 0);
-$programs = $pdo->query(
-    'SELECT p.*, s.name AS school_name
-     FROM programs p LEFT JOIN schools s ON s.code = p.school_code
-     ORDER BY s.code, p.code'
-)->fetchAll();
-$allSec   = $pdo->query('SELECT * FROM sections ORDER BY program_code, year_level, section_name')->fetchAll();
+$editId   = $isDean ? 0 : (int)($_GET['edit'] ?? 0);
+if ($isDean) {
+    $st = $pdo->prepare(
+        'SELECT p.*, s.name AS school_name
+         FROM programs p LEFT JOIN schools s ON s.code = p.school_code
+         WHERE p.school_code = ? ORDER BY p.code'
+    );
+    $st->execute([$me['school_code']]);
+    $programs = $st->fetchAll();
+} else {
+    $programs = $pdo->query(
+        'SELECT p.*, s.name AS school_name
+         FROM programs p LEFT JOIN schools s ON s.code = p.school_code
+         ORDER BY s.code, p.code'
+    )->fetchAll();
+}
+
+if ($isDean) {
+    $codes = array_column($programs, 'code');
+    if ($codes) {
+        $in = implode(',', array_fill(0, count($codes), '?'));
+        $st = $pdo->prepare("SELECT * FROM sections WHERE program_code IN ($in) ORDER BY program_code, year_level, section_name");
+        $st->execute($codes);
+        $allSec = $st->fetchAll();
+    } else {
+        $allSec = [];
+    }
+} else {
+    $allSec = $pdo->query('SELECT * FROM sections ORDER BY program_code, year_level, section_name')->fetchAll();
+}
 
 $secBy = [];
 foreach ($allSec as $s) {
@@ -211,15 +242,18 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
         <div>
             <div class="eyebrow">Campus room scheduling</div>
             <h1>Programs &amp; Sections</h1>
-            <p>Manage programs, year levels, and sections.</p>
+            <p><?= $isDean ? 'View programs, sections, and program chairs under ' . htmlspecialchars($me['school_code']) . '.' : 'Manage programs, year levels, and sections.' ?></p>
         </div>
+        <?php if (!$isDean): ?>
         <a href="#progForm" class="btn btn-primary">+ Create program</a>
+        <?php endif; ?>
     </div>
 
     <?php if ($msg): ?>
         <div class="alert alert-<?= $msgType === 'success' ? 'success' : 'error' ?>"><?= htmlspecialchars($msg) ?></div>
     <?php endif; ?>
 
+    <?php if (!$isDean): ?>
     <!-- Program form -->
     <section class="card" id="progForm">
         <div class="card-head">
@@ -272,6 +306,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
             </div>
         </form>
     </section>
+    <?php endif; ?>
 
     <!-- Program cards -->
     <div class="prog-grid">
@@ -283,6 +318,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
             <div class="prog-card">
                 <div class="prog-head">
                     <span class="prog-code"><?= htmlspecialchars($p['code']) ?></span>
+                    <?php if (!$isDean): ?>
                     <div class="prog-actions">
                         <a class="btn btn-sm" href="?edit=<?= (int)$p['id'] ?>#progForm">Edit ↗</a>
                         <form method="post" action="programs-sections.php" class="inline"
@@ -293,6 +329,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
                             <button type="submit" class="btn btn-sm btn-reject">Delete</button>
                         </form>
                     </div>
+                    <?php endif; ?>
                 </div>
 
                 <div class="prog-name"><?= htmlspecialchars($p['name']) ?></div>
@@ -306,6 +343,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
                             <?php foreach ($list as $s): ?>
                                 <span class="chip">
                                     <?= htmlspecialchars($p['code'] . '-' . $y . $s['section_name']) ?>
+                                    <?php if (!$isDean): ?>
                                     <form method="post" action="programs-sections.php" class="inline"
                                           data-confirm="Delete this section?">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
@@ -313,6 +351,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
                                         <input type="hidden" name="id" value="<?= (int)$s['id'] ?>">
                                         <button type="submit" title="Delete section">×</button>
                                     </form>
+                                    <?php endif; ?>
                                 </span>
                             <?php endforeach; ?>
                             <?php if (empty($list)): ?>
@@ -322,6 +361,7 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
                     </div>
                 <?php endforeach; ?>
 
+                <?php if (!$isDean): ?>
                 <div class="prog-foot">
                     <form method="post" action="programs-sections.php" class="add-sec">
                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
@@ -342,12 +382,13 @@ $pf = $editProg ?: ['id' => 0, 'code' => '', 'name' => '', 'chair' => '', 'schoo
                         <button type="submit" class="btn btn-sm">Generate A–D (Year 1–4)</button>
                     </form>
                 </div>
+                <?php endif; ?>
             </div>
         <?php endforeach; ?>
     </div>
 
     <div class="footer">
-        <span>Programs and sections with classes cannot be deleted.</span>
+        <span><?= $isDean ? 'View only. Ask the administrator to make changes.' : 'Programs and sections with classes cannot be deleted.' ?></span>
         <span>Database connected · v1.0</span>
     </div>
 

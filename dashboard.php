@@ -35,7 +35,7 @@ $timetable = array_map(fn($r) => [
 $snapshot = room_snapshot($pdo);
 $pendingSections = pending_section_count($pdo);
 $roomLink = is_admin($pdo) ? 'room-management.php' : 'room-availability.php';
-$pendingLink = is_admin($pdo) ? 'schedule-approvals.php' : 'schedule-reports.php?status=submitted';
+$pendingLink = can_approve_schedules($pdo) ? 'schedule-approvals.php' : 'schedule-reports.php?status=submitted';
 
 $stats = [
     ['label' => 'Total Classrooms', 'value' => $snapshot['total'], 'sub' => 'Across all floors', 'color' => 'blue', 'href' => $roomLink, 'stat' => 'total'],

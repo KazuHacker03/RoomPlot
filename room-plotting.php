@@ -4,12 +4,13 @@ require __DIR__ . '/database/db.php';
 require __DIR__ . '/includes/auth.php';
 
 require_editor($pdo);
+ensure_subject_columns($pdo);
 
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
 }
 
-$programs = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
+$programs = visible_programs($pdo);
 $years    = ['1', '2', '3', '4'];
 $sections = ['A', 'B', 'C', 'D'];
 $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
@@ -55,7 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $act = $_POST['action'] ?? '';
 
-        if ($act === 'add') {
+        if ($act === 'add' || $act === 'edit') {
+            $editRowId = ($act === 'edit') ? (int)($_POST['id'] ?? 0) : 0;
             $roomId = (int)($_POST['room_id'] ?? 0);
             $day    = (int)($_POST['day_num'] ?? 0);
             $start  = substr($_POST['start'] ?? '', 0, 5);
@@ -80,6 +82,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $err = 'End time must be later than start time.';
                 } elseif ($s < DAY_START || $e > DAY_END) {
                     $err = 'Time must be between 7:00 AM and 8:00 PM.';
+                } elseif ($s % 30 !== 0 || $e % 30 !== 0) {
+                    $err = 'Time must be in 30-minute intervals.';
                 }
             }
 
@@ -89,20 +93,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 // Is another class using the same room at this time?
                 $c1 = $pdo->prepare('SELECT COUNT(*) FROM room_schedules
-                                     WHERE room_id = ? AND day_num = ? AND start_time < ? AND end_time > ?');
-                $c1->execute([$roomId, $day, $endT, $startT]);
+                                     WHERE room_id = ? AND day_num = ? AND start_time < ? AND end_time > ? AND id <> ?');
+                $c1->execute([$roomId, $day, $endT, $startT, $editRowId]);
 
                 // Is the same section already in another class at this time?
                 $c2 = $pdo->prepare('SELECT COUNT(*) FROM room_schedules
                                      WHERE program = ? AND year_level = ? AND section = ?
-                                       AND day_num = ? AND start_time < ? AND end_time > ?');
-                $c2->execute([$prog, $year, $sec, $day, $endT, $startT]);
+                                       AND day_num = ? AND start_time < ? AND end_time > ? AND id <> ?');
+                $c2->execute([$prog, $year, $sec, $day, $endT, $startT, $editRowId]);
 
                 // Is the same professor already teaching in another room at this time?
                 $c3 = $pdo->prepare('SELECT COUNT(*) FROM room_schedules
                                      WHERE professor = ? AND day_num = ?
-                                       AND start_time < ? AND end_time > ?');
-                $c3->execute([$prof, $day, $endT, $startT]);
+                                       AND start_time < ? AND end_time > ? AND id <> ?');
+                $c3->execute([$prof, $day, $endT, $startT, $editRowId]);
 
                 if ($c1->fetchColumn() > 0) {
                     $err = 'This room already has a class at that time.';
@@ -110,6 +114,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $err = 'This section already has a class at that time.';
                 } elseif ($c3->fetchColumn() > 0) {
                     $err = 'This professor already has a class at that time.';
+                } elseif ($act === 'edit') {
+                    $pdo->prepare("UPDATE room_schedules
+                        SET room_id = ?, day_num = ?, start_time = ?, end_time = ?, course = ?, professor = ?
+                        WHERE id = ? AND status = 'pending'")
+                        ->execute([$roomId, $day, $startT, $endT, $course, $prof, $editRowId]);
+                    audit_log($pdo, 'class_updated', "$prog $year$sec · $course · $start-$end · $prof", 'Class ID ' . $editRowId);
+                    flash('Class updated.', 'success');
                 } else {
                     $pdo->prepare('INSERT INTO room_schedules
                         (room_id, day_num, start_time, end_time, course, section, professor, program, year_level, status)
@@ -165,7 +176,7 @@ if (!$dt) {
 }
 $dayNum = (int)$dt->format('N');
 
-$sp = in_array($_GET['sp'] ?? '', $programs, true) ? $_GET['sp'] : $programs[0];
+$sp = in_array($_GET['sp'] ?? '', $programs, true) ? $_GET['sp'] : ($programs[0] ?? '');
 $sy = in_array($_GET['sy'] ?? '', $years, true)    ? $_GET['sy'] : '1';
 $ss = in_array($_GET['ss'] ?? '', $sections, true) ? $_GET['ss'] : 'A';
 
@@ -174,7 +185,27 @@ $floors   = $pdo->query('SELECT DISTINCT floor FROM rooms ORDER BY floor')->fetc
 $types    = $pdo->query('SELECT DISTINCT type FROM rooms ORDER BY type')->fetchAll(PDO::FETCH_COLUMN);
 $allRooms = $pdo->query('SELECT id, room_no FROM rooms ORDER BY room_no')->fetchAll();
 $profList = $pdo->query('SELECT name FROM professors ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
-$subjectList = $pdo->query('SELECT code FROM subjects ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
+
+// Major subjects only for the selected program ($sp); Minor subjects for every program.
+$subjSt = $pdo->prepare(
+    "SELECT code, title, subject_type, hours, program_code
+     FROM subjects
+     WHERE subject_type = 'minor' OR program_code = ?
+     ORDER BY subject_type, code"
+);
+$subjSt->execute([$sp]);
+$subjectList = $subjSt->fetchAll();
+$subjectHoursMap = [];
+foreach ($subjectList as $sub) {
+    $subjectHoursMap[$sub['code']] = (float)$sub['hours'];
+}
+
+// 30-minute time slots between DAY_START (7:00 AM) and DAY_END (8:00 PM)
+$timeSlots = [];
+for ($m = DAY_START; $m <= DAY_END; $m += 30) {
+    $val = sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+    $timeSlots[$val] = date('g:i A', strtotime($val . ':00'));
+}
 
 // ---------- Rooms for the grid ----------
 $where = []; $params = [];
@@ -206,6 +237,34 @@ $st = $pdo->prepare('SELECT s.*, r.room_no FROM room_schedules s
 $st->execute([$sp, $sy, $ss]);
 $secList    = $st->fetchAll();
 $secPending = count(array_filter($secList, fn($s) => $s['status'] === 'pending'));
+
+$editClassId = (int)($_GET['edit'] ?? 0);
+$editClass = null;
+if ($editClassId > 0) {
+    foreach ($secList as $row) {
+        if ((int)$row['id'] === $editClassId && $row['status'] === 'pending') {
+            $editClass = $row;
+            break;
+        }
+    }
+}
+$cf = $editClass ? [
+    'id'        => (int)$editClass['id'],
+    'room_id'   => (int)$editClass['room_id'],
+    'day_num'   => (int)$editClass['day_num'],
+    'start'     => substr($editClass['start_time'], 0, 5),
+    'end'       => substr($editClass['end_time'], 0, 5),
+    'course'    => $editClass['course'],
+    'professor' => $editClass['professor'],
+] : [
+    'id'        => 0,
+    'room_id'   => 0,
+    'day_num'   => $dayNum,
+    'start'     => '',
+    'end'       => '',
+    'course'    => '',
+    'professor' => '',
+];
 
 $gridHeight = (DAY_END - DAY_START) / 60 * PX_HOUR;
 
@@ -305,9 +364,10 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
             </div>
         </form>
 
-        <form method="post" action="" class="add-grid">
+        <form method="post" action="?<?= htmlspecialchars($plotQs) ?>&<?= htmlspecialchars($secQs) ?>" class="add-grid" id="addClassForm">
             <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
-            <input type="hidden" name="action" value="add">
+            <input type="hidden" name="action" value="<?= $editClass ? 'edit' : 'add' ?>">
+            <input type="hidden" name="id" value="<?= (int)$cf['id'] ?>">
             <input type="hidden" name="year_level" value="<?= htmlspecialchars($sy) ?>">
             <input type="hidden" name="section" value="<?= htmlspecialchars($ss) ?>">
             <input type="hidden" name="program" value="<?= htmlspecialchars($sp) ?>">
@@ -317,7 +377,7 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                 <select name="room_id" required>
                     <option value="">Select</option>
                     <?php foreach ($allRooms as $r): ?>
-                        <option value="<?= $r['id'] ?>">Room <?= htmlspecialchars($r['room_no']) ?></option>
+                        <option value="<?= $r['id'] ?>" <?= (int)$cf['room_id'] === (int)$r['id'] ? 'selected' : '' ?>>Room <?= htmlspecialchars($r['room_no']) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
@@ -325,40 +385,58 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                 <label>Day</label>
                 <select name="day_num" required>
                     <?php foreach ($dayNames as $n => $name): ?>
-                        <option value="<?= $n ?>" <?= $n === $dayNum ? 'selected' : '' ?>><?= $name ?></option>
+                        <option value="<?= $n ?>" <?= $n === (int)$cf['day_num'] ? 'selected' : '' ?>><?= $name ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
             <div>
                 <label>Start</label>
-                <input type="time" name="start" required>
+                <select name="start" id="plotStart" required>
+                    <option value="">Select</option>
+                    <?php foreach ($timeSlots as $val => $label): if ($val === '20:00') continue; ?>
+                        <option value="<?= $val ?>" <?= $cf['start'] === $val ? 'selected' : '' ?>><?= $label ?></option>
+                    <?php endforeach; ?>
+                </select>
             </div>
             <div>
                 <label>End</label>
-                <input type="time" name="end" required>
+                <select name="end" id="plotEnd" required>
+                    <option value="">Select</option>
+                    <?php foreach ($timeSlots as $val => $label): if ($val === '07:00') continue; ?>
+                        <option value="<?= $val ?>" <?= $cf['end'] === $val ? 'selected' : '' ?>><?= $label ?></option>
+                    <?php endforeach; ?>
+                </select>
             </div>
             <div>
                 <label>Course</label>
-                <input type="text" name="course" list="subjectList" autocomplete="off"
-                       placeholder="Search a subject" required>
+                <input type="text" name="course" id="plotCourse" list="subjectList" autocomplete="off"
+                       value="<?= htmlspecialchars($cf['course']) ?>" placeholder="Search a subject" required>
                 <datalist id="subjectList">
-                    <?php foreach ($subjectList as $sc): ?>
-                        <option value="<?= htmlspecialchars($sc) ?>">
+                    <?php foreach ($subjectList as $sub):
+                        $tag = ($sub['subject_type'] ?? 'minor') === 'major' ? 'Major' : 'Minor';
+                    ?>
+                        <option value="<?= htmlspecialchars($sub['code']) ?>"
+                                label="<?= htmlspecialchars($sub['code'] . ' · ' . $sub['title'] . ' (' . $tag . ', ' . format_subject_hours($sub['hours'] ?? 3) . ')') ?>">
                     <?php endforeach; ?>
                 </datalist>
             </div>
             <div>
                 <label>Professor</label>
                 <input type="text" name="professor" list="profList" autocomplete="off"
-                       placeholder="Search a professor" required>
+                       value="<?= htmlspecialchars($cf['professor']) ?>" placeholder="Search a professor" required>
                 <datalist id="profList">
                     <?php foreach ($profList as $pn): ?>
                         <option value="<?= htmlspecialchars($pn) ?>">
                     <?php endforeach; ?>
                 </datalist>
             </div>
-            <div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">+ Add class</button>
+            <div style="display:flex; gap:6px;">
+                <button type="submit" class="btn btn-primary" style="width:100%;">
+                    <?= $editClass ? 'Save changes' : '+ Add class' ?>
+                </button>
+                <?php if ($editClass): ?>
+                    <a href="?<?= htmlspecialchars($plotQs) ?>&<?= htmlspecialchars($secQs) ?>#submissions" class="btn btn-ghost">Cancel</a>
+                <?php endif; ?>
             </div>
         </form>
 
@@ -386,9 +464,10 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                             <td><?= htmlspecialchars($s['course']) ?></td>
                             <td><?= htmlspecialchars($s['professor']) ?></td>
                             <td><span class="tag <?= htmlspecialchars($s['status']) ?>"><?= htmlspecialchars(schedule_status_label($s['status'])) ?></span></td>
-                            <td style="text-align:right;">
+                            <td style="text-align:right; white-space:nowrap;">
                                 <?php if ($s['status'] === 'pending'): ?>
-                                    <form method="post" action="" data-confirm="Delete this class?" style="display:inline;">
+                                    <a href="?<?= htmlspecialchars($plotQs) ?>&<?= htmlspecialchars($secQs) ?>&edit=<?= (int)$s['id'] ?>#submissions" class="btn btn-ghost" style="padding:5px 10px; font-size:10px;">Edit</a>
+                                    <form method="post" action="?<?= htmlspecialchars($plotQs) ?>&<?= htmlspecialchars($secQs) ?>" data-confirm="Delete this class?" style="display:inline;">
                                         <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id" value="<?= $s['id'] ?>">
@@ -550,5 +629,44 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
 </main>
 
 <script src="script/app.js" defer></script>
+<script>
+(function () {
+    var subjectHours = <?= json_encode($subjectHoursMap) ?>;
+    var startSel = document.getElementById('plotStart');
+    var endSel = document.getElementById('plotEnd');
+    var courseInp = document.getElementById('plotCourse');
+    if (!startSel || !endSel || !courseInp) return;
+
+    function toMin(val) {
+        if (!val) return null;
+        var parts = val.split(':');
+        return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    }
+    function fromMin(m) {
+        var h = Math.floor(m / 60);
+        var min = m % 60;
+        return (h < 10 ? '0' : '') + h + ':' + (min < 10 ? '0' : '') + min;
+    }
+
+    function autoEnd() {
+        var code = courseInp.value.trim();
+        var sMin = toMin(startSel.value);
+        if (sMin === null || !subjectHours[code]) return;
+        var eMin = sMin + Math.round(subjectHours[code] * 60);
+        if (eMin > 1200) eMin = 1200;
+        var target = fromMin(eMin);
+        if (endSel.querySelector('option[value="' + target + '"]')) {
+            endSel.value = target;
+        }
+    }
+
+    courseInp.addEventListener('change', autoEnd);
+    startSel.addEventListener('change', function () {
+        if (!endSel.value || subjectHours[courseInp.value.trim()]) {
+            autoEnd();
+        }
+    });
+})();
+</script>
 </body>
 </html>

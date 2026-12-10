@@ -159,6 +159,8 @@ CREATE TABLE subjects (
   code VARCHAR(30) NOT NULL,
   title VARCHAR(150) NOT NULL,
   units INT(11) NOT NULL DEFAULT 3,
+  subject_type ENUM('major','minor') NOT NULL DEFAULT 'minor',
+  hours DECIMAL(4,1) NOT NULL DEFAULT 3.0,
   program_code VARCHAR(20) DEFAULT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY code (code),
@@ -283,17 +285,17 @@ INSERT INTO professors (name, email, department) VALUES
 ('Engr. Paolo Garcia',   'pgarcia@ccsjdm.edu.ph',  'BSEE'),
 ('Dr. Elena Bautista',   'ebautista@ccsjdm.edu.ph','BSCrim');
 
-INSERT INTO subjects (code, title, units, program_code) VALUES
-('CS101',   'Introduction to Computing',       3, 'BSCS'),
-('MATH201', 'Discrete Mathematics',            3, 'BSCS'),
-('ENG105',  'Purposive Communication',         3, 'BSED'),
-('PHY110',  'Physics for Engineers',           4, 'BSEE'),
-('IT101',   'Web Systems and Technologies',    3, 'BSIT'),
-('EMC101',  'Multimedia Arts and Design',      3, 'BSEMC'),
-('BA101',   'Principles of Management',        3, 'BSBA'),
-('ED101',   'Foundations of Education',        3, 'BSED'),
-('EE101',   'Electrical Circuits',             4, 'BSEE'),
-('CRIM101', 'Introduction to Criminology',     3, 'BSCrim');
+INSERT INTO subjects (code, title, units, subject_type, hours, program_code) VALUES
+('CS101',   'Introduction to Computing',       3, 'major', 5.0, 'BSCS'),
+('MATH201', 'Discrete Mathematics',            3, 'minor', 3.0, NULL),
+('ENG105',  'Purposive Communication',         3, 'minor', 3.0, NULL),
+('PHY110',  'Physics for Engineers',           4, 'major', 5.0, 'BSEE'),
+('IT101',   'Web Systems and Technologies',    3, 'major', 5.0, 'BSIT'),
+('EMC101',  'Multimedia Arts and Design',      3, 'major', 5.0, 'BSEMC'),
+('BA101',   'Principles of Management',        3, 'major', 5.0, 'BSBA'),
+('ED101',   'Foundations of Education',        3, 'major', 5.0, 'BSED'),
+('EE101',   'Electrical Circuits',             4, 'major', 5.0, 'BSEE'),
+('CRIM101', 'Introduction to Criminology',     3, 'major', 5.0, 'BSCrim');
 
 INSERT INTO professor_subjects (professor_id, subject_id) VALUES
 ((SELECT id FROM professors WHERE name = 'Dr. Maria Reyes'),     (SELECT id FROM subjects WHERE code = 'EMC101')),

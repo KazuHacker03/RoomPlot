@@ -11,7 +11,7 @@ if (!isset($_SESSION['user'])) {
 const DAY_START = 420;  // 7:00 AM in minutes
 const DAY_END   = 1200; // 8:00 PM in minutes
 
-$programs = $pdo->query('SELECT code FROM programs ORDER BY code')->fetchAll(PDO::FETCH_COLUMN);
+$programs = visible_programs($pdo);
 $years    = ['1', '2', '3', '4'];
 $sections = ['A', 'B', 'C', 'D'];
 $dayNames = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'];

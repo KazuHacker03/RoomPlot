@@ -153,7 +153,9 @@ function viewLink($v) {
             <h1>Room Availability</h1>
             <p>Find the right space. Make every hour count.</p>
         </div>
-        <a href="schedule-calendar.php" class="btn-create">+ Create schedule</a>
+        <?php if (can_edit($pdo)): ?>
+            <a href="schedule-calendar.php" class="btn-create">+ Create schedule</a>
+        <?php endif; ?>
     </div>
 
     <div class="meta">
