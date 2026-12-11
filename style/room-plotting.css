@@ -66,6 +66,26 @@
         .add-grid label { font-size: 10px; color: #6b7280; display: block; margin-bottom: 4px; }
         .add-grid select, .add-grid input { width: 100%; }
 
+        .import-box {
+            display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+            margin: 14px 0 0; padding: 12px 14px; background: #fafafb;
+            border: 1px dashed #e5e7eb; border-radius: 10px;
+        }
+        .import-copy { flex: 1 1 280px; min-width: 0; }
+        .import-title { font-size: 11px; font-weight: 700; color: #111827; }
+        .import-hint { font-size: 10px; color: #9ca3af; margin-top: 2px; }
+        .import-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .import-box input[type=file] {
+            font-family: inherit; font-size: 11px; color: #6b7280; max-width: 240px;
+            background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 4px 8px;
+        }
+        .import-box input[type=file]::file-selector-button {
+            border: none; border-radius: 6px; background: #fdf2f8; color: #9d174d;
+            font-family: inherit; font-size: 11px; font-weight: 600;
+            padding: 6px 10px; margin-right: 8px; cursor: pointer;
+        }
+        .import-box input[type=file]:hover::file-selector-button { background: #fce7f3; }
+
         table { width: 100%; border-collapse: collapse; font-size: 11px; }
         th {
             text-align: left; font-size: 9px; text-transform: uppercase; letter-spacing: .08em;

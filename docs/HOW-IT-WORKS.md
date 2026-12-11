@@ -259,6 +259,8 @@ Every export writes an audit entry. The SQL file includes password hashes; store
 
 There is no restore button — restore the SQL through phpMyAdmin or the MySQL CLI.
 
+**Bulk class import** — Room Plotting has *Import schedules* (`.xlsx` or `.csv`) and a *Download template* link. Columns: Professor, Course, Room, Day, Start, End, Program, Year, Section. Rows are validated like the manual form (room/professor/section conflicts, 30-minute slots, 7:00 AM–8:00 PM) and imported as **pending**. The `.xlsx` reader uses `PharData`, so no ZipArchive is needed.
+
 ---
 
 ## 11. Database and migrations

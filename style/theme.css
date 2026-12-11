@@ -163,7 +163,15 @@
 [data-theme="dark"] .slot.busy { background: #9d174d; }
 
 /* ---------- Room plotting & calendar grid ---------- */
-[data-theme="dark"] .add-grid { background: #151823; border-color: #333a4a; }
+[data-theme="dark"] .add-grid,
+[data-theme="dark"] .import-box { background: #151823; border-color: #333a4a; }
+[data-theme="dark"] .import-title { color: #f3f4f6; }
+[data-theme="dark"] .import-box input[type=file] {
+  background: #1f2432; border-color: #333a4a; color: #9ca3af;
+}
+[data-theme="dark"] .import-box input[type=file]::file-selector-button { background: #3b1229; color: #f9a8d4; }
+[data-theme="dark"] .import-box input[type=file]:hover::file-selector-button { background: #4c1836; }
+[data-theme="dark"] .import-hint { color: #9ca3af; }
 [data-theme="dark"] .add-grid label,
 [data-theme="dark"] .row-filters label,
 [data-theme="dark"] .filters label { color: #9ca3af; }

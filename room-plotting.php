@@ -2,6 +2,7 @@
 session_start();
 require __DIR__ . '/database/db.php';
 require __DIR__ . '/includes/auth.php';
+require __DIR__ . '/includes/schedule-import.php';
 
 require_editor($pdo);
 ensure_subject_columns($pdo);
@@ -49,12 +50,136 @@ function flash($msg, $type) {
     $_SESSION['rp_type'] = $type;
 }
 
+// ---------- Excel template download ----------
+if (($_GET['template'] ?? '') === '1') {
+    $tplRows = [
+        ['Abi Maganda', 'EMC101', '201', 'Fri', '19:00', '20:00', 'BSEMC', '4', 'D'],
+        ['Abi Maganda', 'EMC202', '202', 'Fri', '18:00', '19:00', 'BSEMC', '4', 'D'],
+        ['Dr. Maria Reyes', 'CS101', '203', 'Fri', '19:00', '20:00', 'BSCS', '4', 'D'],
+    ];
+    $tplHeaders = ['Professor', 'Course', 'Room', 'Day', 'Start', 'End', 'Program', 'Year', 'Section'];
+    audit_log($pdo, 'template_downloaded', 'Schedule import template downloaded');
+
+    header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    header('Content-Disposition: attachment; filename="room-schedule-template.xlsx"');
+    echo schedule_template_xlsx($tplHeaders, $tplRows);
+    exit;
+}
+
+// ---------- Excel import ----------
+function import_conflict(array $slots, $key, $start, $end) {
+    foreach ($slots[$key] ?? [] as $slot) {
+        if ($start < $slot[1] && $end > $slot[0]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function import_schedules(PDO $pdo, array $rows, array $programs, array $years, array $sections) {
+    $rooms = [];
+    foreach ($pdo->query('SELECT id, room_no FROM rooms') as $r) {
+        $rooms[strtolower(trim((string)$r['room_no']))] = (int)$r['id'];
+    }
+    $professors = [];
+    foreach ($pdo->query('SELECT name FROM professors') as $r) {
+        $professors[strtolower(trim($r['name']))] = $r['name'];
+    }
+    $subjects = [];
+    foreach ($pdo->query('SELECT code FROM subjects') as $r) {
+        $subjects[strtoupper(trim($r['code']))] = $r['code'];
+    }
+
+    $slots = ['room' => [], 'section' => [], 'professor' => []];
+    foreach ($pdo->query('SELECT room_id, day_num, start_time, end_time, professor, program, year_level, section FROM room_schedules') as $e) {
+        $a = toMin($e['start_time']);
+        $b = toMin($e['end_time']);
+        $slots['room'][$e['room_id'] . '|' . $e['day_num']][] = [$a, $b];
+        $slots['section'][$e['program'] . '|' . $e['year_level'] . '|' . $e['section'] . '|' . $e['day_num']][] = [$a, $b];
+        $slots['professor'][$e['professor'] . '|' . $e['day_num']][] = [$a, $b];
+    }
+
+    $ins = $pdo->prepare('INSERT INTO room_schedules
+        (room_id, day_num, start_time, end_time, course, section, professor, program, year_level, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+
+    $added = 0;
+    $errors = [];
+    $pdo->beginTransaction();
+    foreach ($rows as $row) {
+        $line = $row['_row'];
+        $prof = $professors[strtolower($row['professor'])] ?? '';
+        $course = $subjects[strtoupper($row['course'])] ?? '';
+        $roomKey = trim(preg_replace('/^room\s*/i', '', strtolower($row['room'])));
+        $roomId = $rooms[$roomKey] ?? 0;
+        $day = si_day($row['day']);
+        $start = si_time($row['start']);
+        $end = si_time($row['end']);
+        $prog = strtoupper($row['program']);
+        $year = trim($row['year']);
+        $sec = strtoupper(trim($row['section']));
+
+        if ($prof === '') { $errors[] = "Row $line: professor \"{$row['professor']}\" not found."; continue; }
+        if ($course === '') { $errors[] = "Row $line: subject \"{$row['course']}\" not found."; continue; }
+        if (!$roomId) { $errors[] = "Row $line: room \"{$row['room']}\" not found."; continue; }
+        if (!$day) { $errors[] = "Row $line: day \"{$row['day']}\" is not valid."; continue; }
+        if ($start === '' || $end === '') { $errors[] = "Row $line: start and end times are required."; continue; }
+        if (!in_array($prog, $programs, true)) { $errors[] = "Row $line: program \"{$row['program']}\" is not available to you."; continue; }
+        if (!in_array($year, $years, true) || !in_array($sec, $sections, true)) { $errors[] = "Row $line: year/section \"$year$sec\" is not valid."; continue; }
+
+        $s = toMin($start);
+        $e = toMin($end);
+        if ($e <= $s) { $errors[] = "Row $line: end time must be later than start time."; continue; }
+        if ($s < DAY_START || $e > DAY_END) { $errors[] = "Row $line: time must be between 7:00 AM and 8:00 PM."; continue; }
+        if ($s % 30 !== 0 || $e % 30 !== 0) { $errors[] = "Row $line: time must be in 30-minute intervals."; continue; }
+        if (import_conflict($slots['room'], $roomId . '|' . $day, $s, $e)) { $errors[] = "Row $line: room already has a class at that time."; continue; }
+        if (import_conflict($slots['section'], $prog . '|' . $year . '|' . $sec . '|' . $day, $s, $e)) { $errors[] = "Row $line: $prog $year$sec already has a class at that time."; continue; }
+        if (import_conflict($slots['professor'], $prof . '|' . $day, $s, $e)) { $errors[] = "Row $line: $prof already has a class at that time."; continue; }
+
+        $ins->execute([$roomId, $day, $start . ':00', $end . ':00', $course, $sec, $prof, $prog, $year, 'pending']);
+        $slots['room'][$roomId . '|' . $day][] = [$s, $e];
+        $slots['section'][$prog . '|' . $year . '|' . $sec . '|' . $day][] = [$s, $e];
+        $slots['professor'][$prof . '|' . $day][] = [$s, $e];
+        $added++;
+    }
+    $pdo->commit();
+
+    return [$added, $errors];
+}
+
 // ---------- POST: add / submit / delete ----------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($_SESSION['csrf'], $_POST['csrf'] ?? '')) {
         flash('Invalid request. Please try again.', 'error');
     } else {
         $act = $_POST['action'] ?? '';
+
+        if ($act === 'import') {
+            $file = $_FILES['schedule_file'] ?? null;
+            if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                flash('Choose an .xlsx or .csv file to import.', 'error');
+            } else {
+                try {
+                    $rows = schedule_import_rows($file['tmp_name'], $file['name']);
+                    [$added, $errors] = import_schedules($pdo, $rows, $programs, $years, $sections);
+                    $msg = $added > 0
+                        ? "Imported $added of " . count($rows) . ' classes as pending.'
+                        : 'No classes were imported.';
+                    if ($errors) {
+                        $msg .= ' ' . implode(' ', array_slice($errors, 0, 3));
+                        if (count($errors) > 3) {
+                            $msg .= ' (+' . (count($errors) - 3) . ' more)';
+                        }
+                    }
+                    if ($added > 0) {
+                        audit_log($pdo, 'schedules_imported', "$added classes imported from " . $file['name']);
+                    }
+                    flash($msg, $added > 0 ? 'success' : 'error');
+                } catch (Throwable $ex) {
+                    flash($ex->getMessage(), 'error');
+                }
+            }
+        }
 
         if ($act === 'add' || $act === 'edit') {
             $editRowId = ($act === 'edit') ? (int)($_POST['id'] ?? 0) : 0;
@@ -393,6 +518,21 @@ $secQs  = http_build_query(['sp' => $sp, 'sy' => $sy, 'ss' => $ss]);
                 </select>
             </div>
         </form>
+
+        <div class="import-box">
+            <div class="import-copy">
+                <div class="import-title">Bulk import</div>
+                <div class="import-hint">Excel (.xlsx) or CSV · Professor, Course, Room, Day, Start, End, Program, Year, Section</div>
+            </div>
+            <form method="post" action="?<?= htmlspecialchars($plotQs) ?>&<?= htmlspecialchars($secQs) ?>"
+                  enctype="multipart/form-data" class="import-form">
+                <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
+                <input type="hidden" name="action" value="import">
+                <input type="file" name="schedule_file" accept=".xlsx,.csv" required>
+                <button type="submit" class="btn btn-primary">Import schedules</button>
+            </form>
+            <a href="?template=1" class="btn btn-ghost">Download template</a>
+        </div>
 
         <form method="post" action="?<?= htmlspecialchars($plotQs) ?>&<?= htmlspecialchars($secQs) ?>" class="add-grid" id="addClassForm">
             <input type="hidden" name="csrf" value="<?= $_SESSION['csrf'] ?>">
